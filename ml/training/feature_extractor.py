@@ -89,6 +89,44 @@ RE_LEGITIMATE_SIGNALS = re.compile(
     r"provident fund|401\(k\)|health insurance|paid time off|esop|equity options|zero-fee recruitment)\b",
     re.IGNORECASE,
 )
+RE_JOB_CONTEXT_SIGNALS = re.compile(
+    r"\b(responsibilities|requirements|qualifications|experience|skills|bachelor|degree|"
+    r"engineer|developer|manager|analyst|intern|designer|architect|coordinator|specialist|"
+    r"salary|compensation|benefits|full[- ]time|part[- ]time|contract|remote|hybrid|"
+    r"hiring|apply|team|department|company|organization|position|role)\b",
+    re.IGNORECASE,
+)
+
+_SEQ_ALPHA_SUBSTRINGS = (
+    "abcd", "bcde", "cdef", "defg", "efgh", "fghi", "ghij", "hijk", "ijkl",
+    "jklm", "klmn", "lmno", "mnop", "nopq", "opqr", "pqrs", "qrst", "rstu",
+    "stuv", "tuvw", "uvwx", "vwxy", "wxyz",
+    "asdf", "qwerty", "zxcv", "hjkl", "qwer", "dfgh", "zxcvb", "poiuy",
+    "lkjhg", "mnbv", "wasd", "ghjkl", "sdfg", "xcvb", "rtyu", "tyui",
+    "asv", "vsd", "sdv", "qaz", "wsx", "edc",
+)
+
+
+def _is_gibberish_token(word: str) -> bool:
+    """Fast character-level check for keyboard-smash or unpronounceable tokens."""
+    w = re.sub(r"[^a-z]", "", word.lower())
+    if len(w) < 4:
+        return False
+    if any(seq in w for seq in _SEQ_ALPHA_SUBSTRINGS):
+        return True
+    vowels = sum(1 for c in w if c in "aeiouy")
+    ratio = vowels / len(w)
+    if len(w) >= 5 and (ratio < 0.18 or ratio > 0.85):
+        return True
+    if len(w) >= 6 and re.search(r"[^aeiouy]{4,}", w):
+        return True
+    if len(w) >= 5 and re.search(r"[^aeiouy]{5,}", w):
+        return True
+    if len(w) >= 7 and (len(set(w)) / len(w)) <= 0.45:
+        return True
+    if re.search(r"(.)\1{2,}", w) or re.search(r"([a-z]{2,3})\1{2,}", w):
+        return True
+    return False
 
 
 class JobPostFeatureExtractor(BaseEstimator, TransformerMixin):
@@ -117,6 +155,10 @@ class JobPostFeatureExtractor(BaseEstimator, TransformerMixin):
             "has_crypto_trap",
             "has_free_hosting_shortener",
             "has_legitimate_signals",
+            "gibberish_word_ratio",
+            "has_gibberish_token",
+            "has_job_context_signals",
+            "short_non_job_signal",
         ]
 
     def fit(self, X: Any, y: Any = None) -> JobPostFeatureExtractor:
@@ -173,11 +215,33 @@ class JobPostFeatureExtractor(BaseEstimator, TransformerMixin):
             features[i, 19] = 1.0 if RE_FREE_HOSTING_SHORTENER.search(text) else 0.0
             features[i, 20] = 1.0 if RE_LEGITIMATE_SIGNALS.search(text) else 0.0
 
+            # Linguistic coherence & non-genuine text signals
+            alpha_words = [w for w in words if re.search(r"[a-zA-Z]", w)]
+            if alpha_words:
+                gib_hits = sum(1 for w in alpha_words if _is_gibberish_token(w))
+                gib_ratio = gib_hits / len(alpha_words)
+                has_long_gib = any(len(re.sub(r"[^a-zA-Z]", "", w)) >= 7 and _is_gibberish_token(w) for w in alpha_words)
+            else:
+                gib_ratio = 1.0 if text_len > 0 else 0.0
+                has_long_gib = False
+            has_job_ctx = bool(RE_JOB_CONTEXT_SIGNALS.search(text))
+
+            features[i, 21] = float(gib_ratio)
+            features[i, 22] = 1.0 if (gib_ratio >= 0.4 or has_long_gib) else 0.0
+            features[i, 23] = 1.0 if has_job_ctx else 0.0
+            features[i, 24] = 1.0 if (word_len < 10 and not has_job_ctx) else 0.0
+
         return features
 
     def explain_triggers(self, text: str) -> list[str]:
         """Return human-readable risk signals triggered in the text."""
         triggers: list[str] = []
+        alpha_words = [w for w in text.split() if re.search(r"[a-zA-Z]", w)]
+        if alpha_words and (
+            sum(1 for w in alpha_words if _is_gibberish_token(w)) / len(alpha_words) >= 0.4
+            or any(len(re.sub(r"[^a-zA-Z]", "", w)) >= 7 and _is_gibberish_token(w) for w in alpha_words)
+        ):
+            triggers.append("Unintelligible or random character sequence detected")
         if RE_FEE_MENTION.search(text):
             triggers.append("Upfront registration fee or security deposit demanded")
         if RE_CHECK_EQUIPMENT_SCAM.search(text):
