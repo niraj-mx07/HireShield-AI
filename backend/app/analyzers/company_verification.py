@@ -271,6 +271,8 @@ async def analyze(
             )
     else:
         # Unrecognized company
+        if not has_cmp:
+            return CategoryResult(score=0.0, risk_factors=[], analyzed=False)
         if has_cmp:
             from app.analyzers.job_content import is_gibberish_text
             if is_gibberish_text(company_name) or len(cmp_norm) <= 2 or re.match(r"^[^a-zA-Z0-9]+$", cmp_norm):

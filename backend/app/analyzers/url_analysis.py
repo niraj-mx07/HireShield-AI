@@ -226,8 +226,57 @@ async def analyze(
     if not domain:
         return CategoryResult(score=0.0, risk_factors=[], analyzed=False)
 
+    # 0. Syntax & hostname sanity check (catch bare random words like "hbdvflwhvblwh" or invalid TLDs)
+    labels = [lbl for lbl in domain.split(".") if lbl]
+    tld = labels[-1] if labels else ""
+    valid_host_syntax = (
+        len(labels) >= 2
+        and len(tld) >= 2
+        and tld.isalpha()
+        and all(re.match(r"^[a-z0-9-]+$", lbl) for lbl in labels)
+    )
+    if not valid_host_syntax:
+        return CategoryResult(
+            score=78.0,
+            risk_factors=[
+                RiskFactor(
+                    category=RiskCategory.URL_WEBSITE,
+                    severity=Severity.HIGH,
+                    description=f"Malformed or invalid job URL ('{url.strip()[:45]}').",
+                    evidence=(
+                        f"Parsed host '{domain}' is not a valid domain name with a recognized top-level domain."
+                    ),
+                    source="url_syntax_validator",
+                    confidence=0.94,
+                )
+            ],
+            analyzed=True,
+        )
+
     risk_factors: list[RiskFactor] = []
     base_score = 0.0
+
+    # 0b. Random / gibberish domain label check (excluding trusted portals & verified enterprises)
+    is_known_trusted = any(domain == tj or domain.endswith(f".{tj}") for tj in TRUSTED_JOB_PORTALS) or any(
+        domain == ld or domain.endswith(f".{ld}")
+        for legit_domains in OFFICIAL_MNC_DOMAINS.values()
+        for ld in legit_domains
+    )
+    if not is_known_trusted:
+        from app.analyzers.job_content import is_gibberish_text
+        non_tld_labels = labels[:-1]
+        if any(len(lbl) >= 5 and is_gibberish_text(lbl.replace("-", " ")) for lbl in non_tld_labels):
+            base_score += 65.0
+            risk_factors.append(
+                RiskFactor(
+                    category=RiskCategory.URL_WEBSITE,
+                    severity=Severity.HIGH,
+                    description="Domain name appears to be random or auto-generated gibberish.",
+                    evidence=f"Hostname '{domain}' contains unintelligible character sequences atypical of legitimate employers.",
+                    source="url_domain_coherence_checker",
+                    confidence=0.90,
+                )
+            )
 
     # 1. Scheme check: Insecure HTTP
     if scheme == "http":

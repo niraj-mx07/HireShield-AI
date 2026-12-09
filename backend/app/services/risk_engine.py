@@ -61,11 +61,30 @@ def _risk_band(score: float) -> RiskBand:
     return RiskBand.VERY_HIGH
 
 
-def _recommendation(band: RiskBand, confidence: float, max_severity: str | None = None) -> Recommendation:
+_INSUFFICIENT_OR_NONGENUINE_SOURCES = {
+    "content_sufficiency_evaluator",
+    "content_relevance_evaluator",
+    "company_identity_validator",
+    "recruiter_identity_validator",
+    "url_syntax_validator",
+    "url_domain_coherence_checker",
+}
+
+
+def _recommendation(
+    band: RiskBand,
+    confidence: float,
+    max_severity: str | None = None,
+    has_non_genuine: bool = False,
+) -> Recommendation:
     """Derive a recommendation from risk band, confidence, and severity."""
     # Critical high-severity scam indicators always warrant DONT_APPLY
     if band in (RiskBand.HIGH, RiskBand.VERY_HIGH) or max_severity == "high":
         return Recommendation.DONT_APPLY
+
+    # Insufficient, conversational, or random/non-genuine input must never receive APPLY
+    if has_non_genuine and band == RiskBand.LOW:
+        return Recommendation.HOLD
 
     # Low evidence coverage on low risk -> advise caution (HOLD)
     if confidence < 0.35 and band == RiskBand.LOW:
@@ -156,8 +175,16 @@ def score_assessment(
         if risk_score < target_score:
             risk_score = round(min(target_score, 100.0), 2)
 
+    has_non_genuine = any(
+        rf.source in _INSUFFICIENT_OR_NONGENUINE_SOURCES for rf in all_risk_factors
+    )
     confidence = compute_confidence(results)
     band = _risk_band(risk_score)
-    rec = _recommendation(band, confidence, max_severity="high" if has_high_severity else None)
+    rec = _recommendation(
+        band,
+        confidence,
+        max_severity="high" if has_high_severity else None,
+        has_non_genuine=has_non_genuine,
+    )
 
     return risk_score, band, rec, confidence, category_scores, all_risk_factors

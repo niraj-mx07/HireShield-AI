@@ -120,3 +120,17 @@ async def test_legitimate_ai_startup_low_risk():
     )
     assert result.analyzed is True
     assert result.score < 40.0
+
+
+@pytest.mark.asyncio
+async def test_random_gibberish_and_sparse_wordings_flagged():
+    """Random keyboard-mash, sequential strings, and sparse placeholders must not score low."""
+    for gibberish in ("hbdvflwhvblwh", "abcdefg", "apply now at hbdvflwhvblwh", "fghdjskla xjvklmn"):
+        res = await job_content.analyze(description=gibberish)
+        assert res.analyzed is True
+        assert res.score >= 70.0, f"Expected >= 70 for '{gibberish}', got {res.score}"
+
+    for sparse in ("hello", "foo bar baz qux", "lorem ipsum dolor sit amet"):
+        res = await job_content.analyze(description=sparse)
+        assert res.analyzed is True
+        assert res.score >= 40.0, f"Expected >= 40 for sparse '{sparse}', got {res.score}"

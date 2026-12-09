@@ -92,3 +92,17 @@ async def test_offline_dns_unreachable_does_not_false_flag(monkeypatch):
     assert result.score < 30.0
     assert not any("unresolvable" in rf.description.lower() for rf in result.risk_factors)
 
+
+@pytest.mark.asyncio
+async def test_malformed_and_gibberish_urls_flagged():
+    """Bare random wordings and gibberish domains must be flagged high risk, not 0.0."""
+    res_bare = await url_analysis.analyze(url="hbdvflwhvblwh", consent=False)
+    assert res_bare.analyzed is True
+    assert res_bare.score >= 70.0
+    assert any(rf.severity == Severity.HIGH for rf in res_bare.risk_factors)
+
+    res_gib_domain = await url_analysis.analyze(url="https://hbdvflwhvblwh.com/jobs", consent=False)
+    assert res_gib_domain.analyzed is True
+    assert res_gib_domain.score >= 60.0
+    assert any("gibberish" in rf.description.lower() for rf in res_gib_domain.risk_factors)
+

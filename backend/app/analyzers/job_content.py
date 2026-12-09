@@ -46,6 +46,57 @@ def normalize_evasion_text(text: str) -> str:
     return text
 
 
+_KEYBOARD_MASH_SUBSTRINGS = (
+    "asdf", "qwerty", "zxcv", "hjkl", "qwer", "dfgh", "zxcvb",
+    "poiuy", "lkjhg", "mnbv", "1234", "wasd", "rfv", "tgb", "yuiop",
+    "ghjkl", "sdfg", "xcvb", "erty", "rtyu", "tyui", "asd", "asv",
+    "vsd", "sdv", "zxc", "qwe", "jkl", "hjk", "dfg", "fgh",
+    "qaz", "wsx", "edc", "vfr", "bgt", "nhy", "mju",
+    "abcd", "bcde", "cdef", "defg", "efgh", "fghi", "ghij", "hijk",
+    "ijkl", "jklm", "klmn", "lmno", "mnop", "nopq", "opqr", "pqrs",
+    "qrst", "rstu", "stuv", "tuvw", "uvwx", "vwxy", "wxyz", "zyxw", "dcba",
+)
+_LEGIT_EXCLUSIONS = {
+    "has", "was", "ask", "task", "past", "fast", "last", "east", "west",
+    "best", "rest", "test", "cost", "post", "developer", "engineer",
+    "manager", "associate", "assistant", "html", "css", "sql", "aws", "gcp",
+    "llm", "api", "sdk", "jwt", "http", "https", "php", "xml", "yaml", "json",
+    "npm", "tcs", "hcl", "ibm", "btech", "mtech", "bca", "mca", "bba", "mba",
+    "bsc", "msc", "phd", "devops", "sre", "nginx", "mysql", "nosql",
+    "graphql", "oauth", "grpc", "ubuntu", "linux", "android", "flutter",
+    "swift", "kotlin", "react", "vite", "pytest", "fastapi", "django",
+    "flask", "nextjs", "nodejs", "typescript", "javascript", "postgresql",
+    "mongodb", "months", "lengths", "strengths", "prompts", "scripts",
+    "worlds", "rights", "nights", "weights", "heights", "thoughts", "flights",
+}
+
+
+def _is_gibberish_word(w_lower: str) -> bool:
+    """Return True if a single alphabetic token looks like keyboard mash or random letters."""
+    if w_lower in _LEGIT_EXCLUSIONS:
+        return False
+    if any(km in w_lower for km in _KEYBOARD_MASH_SUBSTRINGS) and len(w_lower) >= 3:
+        return True
+    if len(w_lower) == 4:
+        # 4-letter word with zero standard vowels (a,e,i,o,u)
+        if sum(1 for c in w_lower if c in "aeiou") == 0:
+            return True
+    elif len(w_lower) >= 5:
+        vowels = sum(1 for c in w_lower if c in "aeiouy")
+        vowel_ratio = vowels / len(w_lower)
+        if vowel_ratio < 0.18 or vowel_ratio > 0.85:
+            return True
+        if re.search(r"[^aeiouy]{5,}", w_lower):
+            return True
+        if len(w_lower) >= 7 and (len(set(w_lower)) / len(w_lower)) <= 0.45:
+            return True
+        if re.search(r"(.)\1{2,}", w_lower):
+            return True
+        if re.search(r"([a-z]{2,3})\1{2,}", w_lower):
+            return True
+    return False
+
+
 def is_gibberish_text(text: str) -> bool:
     """Detect unparseable keyboard mashing, low vowel ratios, or nonsensical strings."""
     if not text or not text.strip():
@@ -65,44 +116,19 @@ def is_gibberish_text(text: str) -> bool:
     if len(clean) >= 6 and len(set(clean.lower())) <= 2:
         return True
 
-    KEYBOARD_MASH_SUBSTRINGS = (
-        "asdf", "qwerty", "zxcv", "hjkl", "qwer", "dfgh", "zxcvb",
-        "poiuy", "lkjhg", "mnbv", "1234", "wasd", "rfv", "tgb", "yuiop",
-        "ghjkl", "sdfg", "xcvb", "erty", "rtyu", "tyui", "asd", "asv",
-        "vsd", "sdv", "zxc", "qwe", "jkl", "hjk", "dfg", "fgh",
-    )
-    LEGIT_EXCLUSIONS = {
-        "has", "was", "ask", "task", "past", "fast", "last", "east", "west",
-        "best", "rest", "test", "cost", "post", "developer", "engineer",
-        "manager", "associate", "assistant",
-    }
-
     gibberish_words = 0
+    has_long_gibberish = False
     for w in words:
         w_lower = w.lower()
-        if w_lower in LEGIT_EXCLUSIONS:
-            continue
-        is_w_gib = False
-        if any(km in w_lower for km in KEYBOARD_MASH_SUBSTRINGS) and len(w_lower) >= 3:
-            is_w_gib = True
-        elif len(w_lower) >= 5:
-            vowels = sum(1 for c in w_lower if c in "aeiouy")
-            vowel_ratio = vowels / len(w_lower)
-            if vowel_ratio < 0.18 or vowel_ratio > 0.85:
-                is_w_gib = True
-            elif re.search(r"[^aeiouy]{5,}", w_lower):
-                is_w_gib = True
-            elif len(w_lower) >= 7 and (len(set(w_lower)) / len(w_lower)) <= 0.45:
-                is_w_gib = True
-            elif re.search(r"(.)\1{2,}", w_lower):
-                is_w_gib = True
-            elif re.search(r"([a-z]{2,3})\1{2,}", w_lower):
-                is_w_gib = True
-        if is_w_gib:
+        if _is_gibberish_word(w_lower):
             gibberish_words += 1
+            if len(w_lower) >= 7:
+                has_long_gibberish = True
 
     if len(words) <= 2:
         return gibberish_words > 0
+    if len(words) <= 6 and has_long_gibberish:
+        return True
     return (gibberish_words / len(words)) >= 0.5
 
 
@@ -195,8 +221,8 @@ async def analyze(
             fraud_prob = 0.20
             score = 20.0
         elif is_sparse:
-            # Short generic strings lacking scam keywords
-            fraud_prob = min(fraud_prob, 0.25 + (len(words) * 0.015))
+            # Short generic / placeholder strings lacking authentic job structure -> Moderate caution
+            fraud_prob = max(min(fraud_prob, 0.48), 0.42)
             score = round(fraud_prob * 100.0, 2)
     except Exception as exc:
         logger.error("Error during job content model inference: %s", exc, exc_info=True)
@@ -262,14 +288,14 @@ async def analyze(
         risk_factors.append(
             RiskFactor(
                 category=RiskCategory.JOB_CONTENT,
-                severity=Severity.LOW,
-                description="Brief or informal description provided.",
+                severity=Severity.MEDIUM,
+                description="Insufficient or non-standard job description provided.",
                 evidence=(
                     f"Provided text contains only {len(words)} words with no established corporate job posting structure. "
                     "Provide a detailed job description or offer letter for comprehensive NLP evaluation."
                 ),
                 source="content_sufficiency_evaluator",
-                confidence=0.45,
+                confidence=0.60,
             )
         )
     elif score >= 70.0:

@@ -75,3 +75,25 @@ def test_compute_confidence_partial_coverage():
 
     conf = compute_confidence(results)
     assert 0.0 < conf < 1.0
+
+
+def test_insufficient_or_nongenuine_input_never_gets_apply():
+    """Even if overall score is low, non-genuine/insufficient indicators must prevent APPLY."""
+    rf = RiskFactor(
+        category=RiskCategory.JOB_CONTENT,
+        severity=Severity.LOW,
+        description="Insufficient or non-standard job description provided.",
+        evidence="Only 2 words.",
+        source="content_sufficiency_evaluator",
+        confidence=0.6,
+    )
+    results = {
+        cat: CategoryResult(score=0.0, risk_factors=[], analyzed=False)
+        for cat in RiskCategory
+    }
+    results[RiskCategory.JOB_CONTENT] = CategoryResult(score=20.0, risk_factors=[rf], analyzed=True)
+    results[RiskCategory.FINANCIAL_SCAM] = CategoryResult(score=0.0, risk_factors=[], analyzed=True)
+    score, band, rec, confidence, _, _ = score_assessment(results)
+    assert band == RiskBand.LOW
+    assert confidence == 0.35
+    assert rec == Recommendation.HOLD

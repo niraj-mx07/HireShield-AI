@@ -166,6 +166,15 @@ async def analyze(
 
     # 4. If text was scanned and clean of financial demands
     if not risk_factors:
+        # Do not grant a clean verified financial pass to ultra-short non-job strings without monetary context
+        word_count = len(full_text.split())
+        has_fin_or_job_ctx = bool(re.search(
+            r"\b(salary|compensation|ctc|pay|stipend|package|bank|direct deposit|benefits|responsibilities|experience|engineer|developer)\b",
+            text_lower,
+        ))
+        if word_count < 6 and not has_fin_or_job_ctx:
+            return CategoryResult(score=0.0, risk_factors=[], analyzed=False)
+
         base_score = 0.0
         risk_factors.append(
             RiskFactor(
