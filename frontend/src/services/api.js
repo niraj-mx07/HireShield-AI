@@ -13,11 +13,50 @@ const API_BASE_URL =
     : 'http://127.0.0.1:8000');
 
 /**
+ * Send a lightweight ping to wake sleeping backend instances (e.g. Render free tier).
+ */
+export function wakeBackend() {
+  try {
+    fetch(`${API_BASE_URL}/health`, { method: 'GET', keepalive: true }).catch(() => {});
+  } catch {
+    // Ignore warmup errors
+  }
+}
+
+/**
+ * Fetch wrapper with timeout and single retry for transient cold-start 502/503/504 or network errors.
+ */
+async function _fetchWithColdStartRetry(url, options, timeoutMs = 45000, maxAttempts = 2) {
+  let lastError;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(url, { ...options, signal: controller.signal });
+      clearTimeout(timer);
+      if ([502, 503, 504].includes(response.status) && attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 2500));
+        continue;
+      }
+      return response;
+    } catch (err) {
+      clearTimeout(timer);
+      lastError = err;
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 2500));
+        continue;
+      }
+    }
+  }
+  throw lastError || new Error('Backend request failed');
+}
+
+/**
  * Submit an assessment request with JSON body.
  */
 export async function submitAssessment(payload) {
   const url = `${API_BASE_URL}/api/v1/assessments`;
-  const response = await fetch(url, {
+  const response = await _fetchWithColdStartRetry(url, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -49,7 +88,7 @@ export async function submitAssessment(payload) {
  */
 export async function submitAssessmentWithUpload(formData) {
   const url = `${API_BASE_URL}/api/v1/assessments/upload`;
-  const response = await fetch(url, {
+  const response = await _fetchWithColdStartRetry(url, {
     method: 'POST',
     body: formData,
   });

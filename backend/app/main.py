@@ -18,7 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import router as assessment_router
 from app.config import get_settings
 from app.database import connect, disconnect
-from app.services.model_loader import load_job_content_model
+from app.services.model_loader import is_model_loaded, load_job_content_model
 
 # ---------------------------------------------------------------------------
 # Logging
@@ -35,26 +35,42 @@ logger = logging.getLogger(__name__)
 # Lifespan (startup / shutdown)
 # ---------------------------------------------------------------------------
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    """Manage application lifecycle: connect to MongoDB and load models on startup."""
-    logger.info("Connecting to MongoDB at %s ...", settings.database_url)
-    await connect()
+async def _startup_background_init() -> None:
+    """Initialize MongoDB indexes and preload ML artifacts without blocking /health."""
     try:
         from app.database import get_database
         db = get_database()
-        await asyncio.wait_for(db.command("ping"), timeout=3.0)
-        await db.users.create_index("email", unique=True)
-        await db.user_history.create_index([("user_email", 1), ("created_at", -1)])
-        await db.user_history.create_index("id")
+        await asyncio.wait_for(db.command("ping"), timeout=4.0)
+        await asyncio.wait_for(db.users.create_index("email", unique=True), timeout=6.0)
+        await asyncio.wait_for(
+            db.user_history.create_index([("user_email", 1), ("created_at", -1)]),
+            timeout=6.0,
+        )
+        await asyncio.wait_for(db.user_history.create_index("id"), timeout=6.0)
         logger.info("MongoDB Atlas / cluster connected and indexes initialized (users, user_history).")
     except Exception as exc:
-        logger.warning("MongoDB ping failed or cluster unreachable: %s", exc)
-    load_job_content_model()
-    yield
-    logger.info("Shutting down — closing MongoDB connection …")
-    await disconnect()
-    logger.info("Goodbye.")
+        logger.warning("MongoDB ping/index init failed or cluster unreachable: %s", exc)
+
+    try:
+        await asyncio.to_thread(load_job_content_model)
+    except Exception as exc:
+        logger.warning("Background ML model preload failed: %s", exc)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Manage application lifecycle: bind immediately, init DB/ML in background, close on shutdown."""
+    logger.info("Connecting to MongoDB at %s ...", settings.database_url)
+    await connect()
+    init_task = asyncio.create_task(_startup_background_init())
+    try:
+        yield
+    finally:
+        if not init_task.done():
+            init_task.cancel()
+        logger.info("Shutting down — closing MongoDB connection …")
+        await disconnect()
+        logger.info("Goodbye.")
 
 
 # ---------------------------------------------------------------------------
@@ -101,4 +117,8 @@ app.include_router(assessment_router)
 )
 async def health_check():
     """Liveness probe — confirms the API process is up."""
-    return {"status": "ok", "service": "hireshield-ai"}
+    return {
+        "status": "ok",
+        "service": "hireshield-ai",
+        "model_ready": is_model_loaded(),
+    }

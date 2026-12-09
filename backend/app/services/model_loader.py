@@ -10,6 +10,7 @@ import logging
 from pathlib import Path
 import os
 import sys
+import threading
 import joblib
 
 # Ensure repo root or container /app is in sys.path so 'ml' package can be imported when unpickling
@@ -32,6 +33,7 @@ logger = logging.getLogger(__name__)
 _vectorizer: Any | None = None
 _model: Any | None = None
 _loaded: bool = False
+_load_lock = threading.Lock()
 
 
 def _find_artifacts_dir() -> Path:
@@ -80,36 +82,45 @@ def load_job_content_model() -> Tuple[Any | None, Any | None]:
     """
     global _vectorizer, _model, _loaded
 
-    artifacts_dir = _find_artifacts_dir()
-    vec_path = artifacts_dir / "tfidf_vectorizer.joblib"
-    model_path = artifacts_dir / "best_model.joblib"
+    with _load_lock:
+        if _loaded and _vectorizer is not None and _model is not None:
+            return _vectorizer, _model
 
-    if not vec_path.exists() or not model_path.exists():
-        logger.warning(
-            "Job content ML artifacts not found at %s. "
-            "Analyzers will operate in unanalyzed/stub mode until models are trained.",
-            artifacts_dir,
-        )
-        _loaded = True
-        return None, None
+        artifacts_dir = _find_artifacts_dir()
+        vec_path = artifacts_dir / "tfidf_vectorizer.joblib"
+        model_path = artifacts_dir / "best_model.joblib"
 
-    try:
-        logger.info("Loading job content ML artifacts from %s ...", artifacts_dir)
-        _vectorizer = joblib.load(vec_path)
-        _model = joblib.load(model_path)
-        _loaded = True
-        logger.info("Job content ML model loaded successfully.")
-    except Exception as exc:
-        logger.warning(
-            "Failed to load job content model artifacts: %s. "
-            "Falling back to unanalyzed mode.",
-            exc,
-        )
-        _vectorizer = None
-        _model = None
-        _loaded = True
+        if not vec_path.exists() or not model_path.exists():
+            logger.warning(
+                "Job content ML artifacts not found at %s. "
+                "Analyzers will operate in unanalyzed/stub mode until models are trained.",
+                artifacts_dir,
+            )
+            _loaded = True
+            return None, None
 
-    return _vectorizer, _model
+        try:
+            logger.info("Loading job content ML artifacts from %s ...", artifacts_dir)
+            _vectorizer = joblib.load(vec_path)
+            _model = joblib.load(model_path)
+            _loaded = True
+            logger.info("Job content ML model loaded successfully.")
+        except Exception as exc:
+            logger.warning(
+                "Failed to load job content model artifacts: %s. "
+                "Falling back to unanalyzed mode.",
+                exc,
+            )
+            _vectorizer = None
+            _model = None
+            _loaded = True
+
+        return _vectorizer, _model
+
+
+def is_model_loaded() -> bool:
+    """Return whether ML model artifacts have been loaded."""
+    return _loaded and _model is not None and _vectorizer is not None
 
 
 def get_job_content_model() -> Tuple[Any | None, Any | None]:

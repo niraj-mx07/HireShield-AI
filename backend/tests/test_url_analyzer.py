@@ -70,3 +70,25 @@ async def test_newly_registered_domain_flagged(monkeypatch):
     assert result.score >= 45.0
     assert any("newly registered" in rf.description.lower() for rf in result.risk_factors)
 
+
+@pytest.mark.asyncio
+async def test_offline_dns_unreachable_does_not_false_flag(monkeypatch):
+    """Test network/DoH unavailability (None) does not falsely flag valid domain as unresolvable."""
+    async def mock_dns_unreachable(domain):
+        return None
+
+    async def mock_rdap_none(domain):
+        return None
+
+    monkeypatch.setattr(url_analysis, "_check_domain_dns_resolution", mock_dns_unreachable)
+    monkeypatch.setattr(url_analysis, "_check_domain_rdap", mock_rdap_none)
+
+    result = await url_analysis.analyze(
+        url="https://career.infosys.com/job/123",
+        company_name="Infosys",
+        consent=True,
+    )
+    assert result.analyzed is True
+    assert result.score < 30.0
+    assert not any("unresolvable" in rf.description.lower() for rf in result.risk_factors)
+

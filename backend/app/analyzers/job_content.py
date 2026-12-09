@@ -10,6 +10,7 @@ and confidence scores without asserting fraud as fact.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import unicodedata
@@ -147,8 +148,8 @@ async def analyze(
 
     combined_text = normalize_evasion_text(" ".join(text_components))
 
-    # 2. Retrieve cached model artifacts
-    vectorizer, model = get_job_content_model()
+    # 2. Retrieve cached model artifacts (offloaded to thread if still loading)
+    vectorizer, model = await asyncio.to_thread(get_job_content_model)
     if vectorizer is None or model is None:
         logger.warning(
             "Job content ML artifacts unavailable; skipping content classification."

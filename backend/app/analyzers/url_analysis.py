@@ -105,17 +105,24 @@ except ImportError:
     _RDAP_CACHE = {}
 
 
-async def _check_domain_dns_resolution(domain: str) -> bool:
-    """Verify live DNS host resolution (A records) via Cloudflare/Google DoH with caching."""
+async def _check_domain_dns_resolution(domain: str) -> bool | None:
+    """Verify live DNS host resolution (A records) via Cloudflare/Google DoH with caching.
+
+    Returns ``True`` if resolved, ``False`` if confirmed absent/NXDOMAIN by DoH,
+    or ``None`` when external DNS lookups are unreachable/offline.
+    """
     domain_key = domain.lower().strip()
     if domain_key in _DNS_CACHE:
         return _DNS_CACHE[domain_key]
+
+    any_doh_responded = False
 
     url_cf = f"https://cloudflare-dns.com/dns-query?name={domain}&type=A"
     try:
         async with httpx.AsyncClient(timeout=0.8) as client:
             resp = await client.get(url_cf, headers={"accept": "application/dns-json"})
             if resp.status_code == 200:
+                any_doh_responded = True
                 answers = resp.json().get("Answer", [])
                 if answers:
                     _DNS_CACHE[domain_key] = True
@@ -129,6 +136,7 @@ async def _check_domain_dns_resolution(domain: str) -> bool:
         async with httpx.AsyncClient(timeout=0.8) as client:
             resp = await client.get(url_gg)
             if resp.status_code == 200:
+                any_doh_responded = True
                 answers = resp.json().get("Answer", [])
                 if answers:
                     _DNS_CACHE[domain_key] = True
@@ -136,8 +144,11 @@ async def _check_domain_dns_resolution(domain: str) -> bool:
     except Exception as exc:
         logger.debug("DNS A resolution check failed via Google for %s: %s", domain, exc)
 
-    _DNS_CACHE[domain_key] = False
-    return False
+    if any_doh_responded:
+        _DNS_CACHE[domain_key] = False
+        return False
+
+    return None
 
 
 async def _check_domain_rdap(domain: str) -> dict | None:
@@ -340,7 +351,7 @@ async def analyze(
     if consent and not is_trusted:
         # Check if domain resolves to active host records
         is_resolvable = await _check_domain_dns_resolution(domain)
-        if not is_resolvable:
+        if is_resolvable is False:
             base_score += 65.0
             risk_factors.append(
                 RiskFactor(

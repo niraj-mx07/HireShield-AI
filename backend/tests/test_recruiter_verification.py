@@ -65,3 +65,21 @@ async def test_dns_mx_missing_flagged(monkeypatch):
     assert result.score >= 50.0
     assert any("mx" in rf.description.lower() for rf in result.risk_factors)
 
+
+@pytest.mark.asyncio
+async def test_offline_mx_unreachable_does_not_false_flag(monkeypatch):
+    """Test DoH MX lookup failure (None) does not falsely flag a valid corporate email."""
+    async def mock_mx_unreachable(domain):
+        return None
+
+    monkeypatch.setattr(recruiter_verification, "_check_domain_mx", mock_mx_unreachable)
+
+    result = await recruiter_verification.analyze(
+        recruiter_email="hr.talent@infosys.com",
+        company_name="Infosys Limited",
+        consent=True,
+    )
+    assert result.analyzed is True
+    assert result.score < 20.0
+    assert not any("no dns mx" in rf.description.lower() for rf in result.risk_factors)
+

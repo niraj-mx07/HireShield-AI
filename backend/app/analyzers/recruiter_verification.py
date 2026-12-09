@@ -38,14 +38,21 @@ KNOWN_ENTERPRISES = {
 }
 
 
-async def _check_domain_mx(domain: str) -> list[str]:
-    """Query Cloudflare or Google DNS-over-HTTPS for DNS MX mail exchanger records."""
+async def _check_domain_mx(domain: str) -> list[str] | None:
+    """Query Cloudflare or Google DNS-over-HTTPS for DNS MX mail exchanger records.
+
+    Returns a list of MX records (empty if confirmed absent) or ``None`` if external
+    DNS lookups are unreachable.
+    """
+    any_doh_responded = False
+
     # Try 1: Cloudflare DoH
     url_cf = f"https://cloudflare-dns.com/dns-query?name={domain}&type=MX"
     try:
         async with httpx.AsyncClient(timeout=0.8) as client:
             resp = await client.get(url_cf, headers={"accept": "application/dns-json"})
             if resp.status_code == 200:
+                any_doh_responded = True
                 data = resp.json()
                 answers = data.get("Answer", [])
                 records = [ans.get("data", "") for ans in answers if ans.get("data")]
@@ -60,13 +67,16 @@ async def _check_domain_mx(domain: str) -> list[str]:
         async with httpx.AsyncClient(timeout=0.8) as client:
             resp = await client.get(url_gg)
             if resp.status_code == 200:
+                any_doh_responded = True
                 data = resp.json()
                 answers = data.get("Answer", [])
-                return [ans.get("data", "") for ans in answers if ans.get("data")]
+                records = [ans.get("data", "") for ans in answers if ans.get("data")]
+                if records:
+                    return records
     except Exception as exc:
         logger.debug("Google DoH MX lookup skipped/failed for %s: %s", domain, exc)
 
-    return []
+    return [] if any_doh_responded else None
 
 
 async def _check_domain_dmarc_spf(domain: str) -> dict[str, bool]:
@@ -226,7 +236,7 @@ async def analyze(
         # Check live DNS MX and SPF/DMARC records for corporate email domains (when consent granted)
         if consent:
             mx_records = await _check_domain_mx(email_domain)
-            if not mx_records:
+            if mx_records is not None and not mx_records:
                 base_score += 55.0
                 risk_factors.append(
                     RiskFactor(
@@ -242,7 +252,7 @@ async def analyze(
                         confidence=0.95,
                     )
                 )
-            else:
+            elif mx_records:
                 top_mx = mx_records[0].split()[-1]
                 if not any(rf.severity == Severity.HIGH for rf in risk_factors):
                     risk_factors.append(

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Link2, FileText, Upload, UserCheck, Mail, Sparkles, ArrowRight, ShieldCheck, CheckCircle2, AlertCircle, RotateCcw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -9,12 +9,16 @@ import {
   mockAnalysisIndiaScam,
   mockAnalysisTelegramScam,
 } from '../data/mockData';
-import { submitAssessment, submitAssessmentWithUpload, formatBackendResponse } from '../services/api';
+import { submitAssessment, submitAssessmentWithUpload, formatBackendResponse, wakeBackend } from '../services/api';
 
 export const AnalyzePage = () => {
   const navigate = useNavigate();
   const { user, loadReport } = useAuth();
   const [activeTab, setActiveTab] = useState('url');
+
+  useEffect(() => {
+    wakeBackend();
+  }, []);
 
   // Input States (Persist simultaneously across all tabs)
   const [urlInput, setUrlInput] = useState('');
