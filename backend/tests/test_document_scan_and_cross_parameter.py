@@ -82,3 +82,26 @@ async def test_cross_parameter_extraction_from_document():
 
     job_cat = next(cs for cs in res.category_scores if cs.category == RiskCategory.JOB_CONTENT)
     assert job_cat.analyzed is True
+
+
+@pytest.mark.asyncio
+async def test_random_invoice_and_unreadable_pdf_give_moderate_hold_not_scam():
+    """Verify unrelated docs (invoice/resume/scanned PDF) get HOLD with document notice, not bogus ML high-risk scam."""
+    invoice_doc = (
+        b"TAX INVOICE #1042. Customer: ABC Store. "
+        b"Item: Wireless Mouse x2 = Rs 1200. GST 18% = Rs 216. Total Paid: Rs 1416."
+    )
+    res_inv = await run_assessment(AssessmentRequest(), document_bytes=invoice_doc, document_filename="invoice.txt")
+    assert res_inv.recommendation.value == "HOLD"
+    assert 30.0 <= res_inv.risk_score <= 60.0
+    assert any("lacks recognizable employment" in rf.description.lower() for rf in res_inv.risk_factors)
+    job_cat_inv = next(cs for cs in res_inv.category_scores if cs.category == RiskCategory.JOB_CONTENT)
+    assert job_cat_inv.analyzed is False
+
+    # Unreadable / image-only PDF bytes must not be decoded as raw %PDF syntax and flagged by ML
+    empty_pdf = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF"
+    res_pdf = await run_assessment(AssessmentRequest(), document_bytes=empty_pdf, document_filename="scanned.pdf")
+    assert res_pdf.recommendation.value == "HOLD"
+    assert 30.0 <= res_pdf.risk_score <= 60.0
+    assert any("no readable text" in rf.description.lower() for rf in res_pdf.risk_factors)
+

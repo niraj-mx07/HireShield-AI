@@ -68,6 +68,8 @@ _INSUFFICIENT_OR_NONGENUINE_SOURCES = {
     "recruiter_identity_validator",
     "url_syntax_validator",
     "url_domain_coherence_checker",
+    "employment_document_structure_validator",
+    "unreadable_document_extractor",
 }
 
 

@@ -107,12 +107,28 @@ async def run_assessment(
     # ------------------------------------------------------------------
     # 2. Extract Document Text and Synthesize Cross-Parameter Entities
     # ------------------------------------------------------------------
-    from app.analyzers.document_analysis import extract_document_text
+    from app.analyzers.document_analysis import extract_document_text, is_employment_document
     from app.analyzers.url_analysis import OFFICIAL_MNC_DOMAINS
     extracted_doc_text = extract_document_text(document_bytes, document_filename)
 
+    # Only feed extracted document text into job-listing ML & entity extraction
+    # when it actually looks like employment/offer content or contains scam signals
+    doc_has_scam_cues = bool(
+        extracted_doc_text
+        and re.search(
+            r"\b(registration fee|security deposit|caution deposit|processing fee|upi|telegram|whatsapp|cashier|recharge|gate\s*pass|@gmail\.com|@okaxis|@ybl|@paytm)\b",
+            extracted_doc_text,
+            re.IGNORECASE,
+        )
+    )
+    doc_is_relevant = bool(extracted_doc_text) and (
+        is_employment_document(extracted_doc_text) or doc_has_scam_cues
+    )
+
     # Harvest all text across submitted sources to extract missing parameters
-    corpus_parts = [t.strip() for t in (request.description, request.message, extracted_doc_text) if t and t.strip()]
+    corpus_parts = [t.strip() for t in (request.description, request.message) if t and t.strip()]
+    if doc_is_relevant:
+        corpus_parts.append(extracted_doc_text.strip())
     combined_corpus = "\n".join(corpus_parts)
 
     effective_url = request.url.strip() if request.url and request.url.strip() else None
@@ -175,12 +191,16 @@ async def run_assessment(
         except Exception:
             pass
 
-    # E. Effective Job Description: Feed document text into ML content analyzer
+    # E. Effective Job Description: Feed document text into ML content analyzer only if employment-relevant
     effective_description = request.description.strip() if request.description and request.description.strip() else None
-    if not effective_description and extracted_doc_text:
-        effective_description = extracted_doc_text
-    elif effective_description and extracted_doc_text:
-        effective_description = f"{effective_description}\n\n{extracted_doc_text}"
+    if doc_is_relevant:
+        if not effective_description:
+            effective_description = extracted_doc_text
+        else:
+            effective_description = f"{effective_description}\n\n{extracted_doc_text}"
+
+    # Only run financial clean-pass check on document text if employment-relevant or scam-cued
+    doc_text_for_financial = extracted_doc_text if doc_is_relevant else None
 
     (
         job_res,
@@ -215,9 +235,9 @@ async def run_assessment(
             consent=consent,
         ),
         financial_signals.analyze(
-            description=effective_description,
+            description=request.description,
             message=request.message,
-            document_text=extracted_doc_text,
+            document_text=doc_text_for_financial,
         ),
         document_analysis.analyze(
             document_bytes=document_bytes,
@@ -225,12 +245,12 @@ async def run_assessment(
             document_text=extracted_doc_text,
         ),
         consistency_check.analyze(
-            description=effective_description,
+            description=request.description,
             url=effective_url,
             company_name=effective_company,
             recruiter_email=effective_email,
             message=request.message,
-            document_text=extracted_doc_text,
+            document_text=extracted_doc_text if doc_is_relevant else None,
         ),
     )
 

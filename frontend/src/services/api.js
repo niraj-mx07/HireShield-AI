@@ -330,6 +330,10 @@ export function formatBackendResponse(apiData, userInputs = {}) {
       ? `${userInputs.title || 'Opportunity Assessment'} — ${effectiveCompany}`
       : 'Opportunity Assessment';
 
+  const isNonEmploymentOrUnreadableDoc = Array.isArray(apiData.risk_factors) && apiData.risk_factors.some(
+    (rf) => rf.source === 'employment_document_structure_validator' || rf.source === 'unreadable_document_extractor'
+  );
+
   return {
     id: `HS-${(apiData.id || '').slice(0, 8).toUpperCase()}`,
       jobTitle: resolvedTitle,
@@ -346,12 +350,13 @@ export function formatBackendResponse(apiData, userInputs = {}) {
       recommendation: verdict,
       riskLevel: riskBand === 'very_high' || riskBand === 'high' ? 'high' : riskBand === 'moderate' ? 'moderate' : 'low',
       confidence: `${Math.round((apiData.confidence || 0.85) * 100)}%`,
-      summary:
-        apiData.risk_score >= 60
-          ? `High-risk indicators identified. The opportunity received a risk score of ${formattedScore}/100. Critical signals include ${riskFactors.map((r) => r.headline).slice(0, 2).join(' and ')}.`
-          : apiData.risk_score >= 30
-          ? `Moderate risk detected (${formattedScore}/100). Exercise caution before sharing sensitive documents or signing agreements.`
-          : `Verified low-risk opportunity (${formattedScore}/100). All analyzed parameters align with verified employment standards.`,
+      summary: isNonEmploymentOrUnreadableDoc
+        ? `Document validation notice (${formattedScore}/100): The uploaded file does not appear to be a text-readable offer letter or employment document. Upload a text-based PDF/DOCX offer letter or paste the job description for a full credibility scan.`
+        : apiData.risk_score >= 60
+        ? `High-risk indicators identified. The opportunity received a risk score of ${formattedScore}/100. Critical signals include ${riskFactors.map((r) => r.headline).slice(0, 2).join(' and ')}.`
+        : apiData.risk_score >= 30
+        ? `Moderate risk detected (${formattedScore}/100). Exercise caution before sharing sensitive documents or signing agreements.`
+        : `Verified low-risk opportunity (${formattedScore}/100). All analyzed parameters align with verified employment standards.`,
       riskFactors,
       matrix,
     };

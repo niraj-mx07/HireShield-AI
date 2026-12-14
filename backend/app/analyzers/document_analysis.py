@@ -23,14 +23,43 @@ from app.models.schemas import (
 logger = logging.getLogger(__name__)
 
 
+_BINARY_MAGIC_PREFIXES = (
+    b"%PDF",
+    b"PK\x03\x04",
+    b"\x89PNG",
+    b"\xff\xd8\xff",
+    b"GIF8",
+    b"RIFF",
+)
+
+
+def _looks_binary_bytes(raw: bytes) -> bool:
+    """Return True if bytes appear to be binary/encoded rather than plain text."""
+    if not raw:
+        return False
+    if any(raw.startswith(prefix) for prefix in _BINARY_MAGIC_PREFIXES):
+        return True
+    sample = raw[:2048]
+    if b"\x00" in sample:
+        return True
+    non_printable = sum(
+        1 for b in sample if b < 9 or (13 < b < 32) or b == 127
+    )
+    return (non_printable / len(sample)) > 0.15
+
+
 def extract_document_text(document_bytes: bytes | None, filename: str | None = None) -> str:
     """Extract readable text from PDF, DOCX, or raw text document."""
     if not document_bytes:
         return ""
 
+    fname_lower = (filename or "").lower()
+    is_pdf = fname_lower.endswith(".pdf") or document_bytes.startswith(b"%PDF")
+    is_docx = fname_lower.endswith(".docx") or document_bytes.startswith(b"PK\x03\x04")
+
     text = ""
-    # 1. Try pypdf extraction if PDF
-    if (filename and filename.lower().endswith(".pdf")) or document_bytes.startswith(b"%PDF"):
+    # 1. Try pypdf extraction if PDF (never fall back to raw %PDF binary stream)
+    if is_pdf:
         try:
             import pypdf
             reader = pypdf.PdfReader(io.BytesIO(document_bytes))
@@ -39,11 +68,10 @@ def extract_document_text(document_bytes: bytes | None, filename: str | None = N
                 text += f"\n{page_text}"
         except Exception as exc:
             logger.warning("pypdf extraction failed on %s: %s", filename, exc)
+        return text.strip()
 
     # 2. Try DOCX extraction (ZIP archive containing word/document.xml)
-    if not text.strip() and (
-        (filename and filename.lower().endswith(".docx")) or document_bytes.startswith(b"PK")
-    ):
+    if is_docx:
         try:
             with zipfile.ZipFile(io.BytesIO(document_bytes)) as zf:
                 if "word/document.xml" in zf.namelist():
@@ -58,15 +86,56 @@ def extract_document_text(document_bytes: bytes | None, filename: str | None = N
                     text = "\n".join(paragraphs)
         except Exception as exc:
             logger.warning("DOCX extraction failed on %s: %s", filename, exc)
+        return text.strip()
 
-    # 3. If text is still empty or wasn't a PDF/DOCX, attempt utf-8 / latin-1 decoding
-    if not text.strip():
-        try:
-            text = document_bytes.decode("utf-8", errors="ignore")
-        except Exception:
-            text = document_bytes.decode("latin-1", errors="ignore")
+    # 3. For plain text files, avoid decoding arbitrary binary payloads (images/executables)
+    if _looks_binary_bytes(document_bytes):
+        return ""
+
+    try:
+        text = document_bytes.decode("utf-8", errors="ignore")
+    except Exception:
+        text = document_bytes.decode("latin-1", errors="ignore")
 
     return text.strip()
+
+
+_EMPLOYMENT_CORE_TERMS = [
+    "offer", "appointment", "employment", "agreement", "salary", "compensation",
+    "ctc", "joining", "probation", "designation", "role", "position", "candidate",
+    "stipend", "remuneration", "duties", "reporting", "responsibilities", "leave",
+    "notice period", "termination", "confidentiality", "onboarding", "internship",
+    "employee", "employer", "recruiter", "payroll", "hiring",
+]
+
+_EMPLOYMENT_PHRASES = [
+    "offer letter", "letter of appointment", "letter of intent",
+    "employment agreement", "internship offer", "terms of employment",
+    "offer of employment", "joining letter", "contract of employment",
+    "appointment letter", "job offer", "job description",
+]
+
+_RESUME_MARKERS = [
+    "curriculum vitae", "resume", "education", "projects", "hobbies",
+    "cgpa", "gpa", "b.tech", "btech", "bachelor of", "university",
+    "technical skills", "work experience", "certifications", "achievements",
+]
+
+
+def is_employment_document(text: str | None) -> bool:
+    """Return True if extracted document text resembles an employer offer, contract, or job posting."""
+    if not text or not text.strip():
+        return False
+    text_lower = text.lower()
+    if any(phrase in text_lower for phrase in _EMPLOYMENT_PHRASES):
+        return True
+    matched_core = [t for t in _EMPLOYMENT_CORE_TERMS if re.search(r"\b" + re.escape(t) + r"\b", text_lower)]
+    # Resumes often mention 'role', 'position', 'skills'; require explicit offer/compensation/employment cues if resume-heavy
+    resume_hits = sum(1 for m in _RESUME_MARKERS if re.search(r"\b" + re.escape(m) + r"\b", text_lower))
+    offer_cues = sum(1 for c in ("offer", "salary", "ctc", "stipend", "compensation", "appointment", "probation", "joining") if c in text_lower)
+    if resume_hits >= 2 and offer_cues == 0:
+        return False
+    return len(matched_core) >= 2
 
 
 def extract_pdf_metadata(document_bytes: bytes | None, filename: str | None = None) -> dict[str, str]:
@@ -102,14 +171,34 @@ async def analyze(
     raw_text = (document_text or extract_document_text(document_bytes, document_filename)).strip()
     pdf_meta = extract_pdf_metadata(document_bytes, document_filename)
 
-    if not raw_text and not pdf_meta:
+    if not raw_text and not pdf_meta and not document_bytes:
         return CategoryResult(score=0.0, risk_factors=[], analyzed=False)
+
+    # 0a. Uploaded file exists, but yielded zero readable text (e.g. scanned/image PDF or binary file)
+    if not raw_text:
+        return CategoryResult(
+            score=45.0,
+            risk_factors=[
+                RiskFactor(
+                    category=RiskCategory.DOCUMENT_ANALYSIS,
+                    severity=Severity.MEDIUM,
+                    description="No readable text could be extracted from the uploaded document.",
+                    evidence=(
+                        f"File '{document_filename or 'document'}' appears to be a scanned/image-only PDF or non-text binary file. "
+                        "Upload a text-selectable PDF/DOCX/TXT offer letter or paste the offer text manually."
+                    ),
+                    source="unreadable_document_extractor",
+                    confidence=0.85,
+                )
+            ],
+            analyzed=True,
+        )
 
     text_lower = raw_text.lower()
     risk_factors: list[RiskFactor] = []
     base_score = 0.0
 
-    # 0. Check for gibberish / nonsensical text
+    # 0b. Check for gibberish / nonsensical text
     from app.analyzers.job_content import is_gibberish_text
     if raw_text and is_gibberish_text(raw_text):
         return CategoryResult(
@@ -128,33 +217,27 @@ async def analyze(
         )
 
     # 1. Employment Relevance Check
-    EMPLOYMENT_CORE_TERMS = [
-        "offer", "appointment", "employment", "agreement", "salary", "compensation",
-        "ctc", "joining", "probation", "designation", "role", "position", "candidate",
-        "stipend", "remuneration", "duties", "reporting", "responsibilities", "leave",
-        "notice period", "termination", "confidentiality"
-    ]
-    matched_core_terms = [t for t in EMPLOYMENT_CORE_TERMS if t in text_lower]
+    is_employment_doc = is_employment_document(raw_text)
 
-    is_employment_doc = len(matched_core_terms) >= 2 or any(
-        phrase in text_lower for phrase in [
-            "offer letter", "letter of appointment", "letter of intent",
-            "employment agreement", "internship offer", "terms of employment",
-            "offer of employment", "joining letter", "contract of employment"
-        ]
-    )
-
-    if raw_text and len(raw_text) > 30 and not is_employment_doc:
-        base_score += 48.0
+    if raw_text and not is_employment_doc:
+        resume_hits = sum(
+            1 for m in _RESUME_MARKERS if re.search(r"\b" + re.escape(m) + r"\b", text_lower)
+        )
+        evidence_msg = (
+            "Uploaded file appears to be a candidate resume/CV rather than an employer offer letter or job contract."
+            if resume_hits >= 2
+            else (
+                "Document text does not match standard offer letter, job description, or employment contract structure "
+                "(missing role, compensation, or appointment clauses)."
+            )
+        )
+        base_score += 45.0
         risk_factors.append(
             RiskFactor(
                 category=RiskCategory.DOCUMENT_ANALYSIS,
                 severity=Severity.MEDIUM,
                 description="Uploaded document lacks recognizable employment or offer terms.",
-                evidence=(
-                    "Document text does not match standard offer letter or employment contract structure "
-                    "(Missing designation, compensation terms, or appointment clauses)."
-                ),
+                evidence=evidence_msg,
                 source="employment_document_structure_validator",
                 confidence=0.88,
             )
