@@ -138,7 +138,12 @@ export const ResultPage = () => {
           
           {/* Left: Dynamic Circular Risk Gauge */}
           <div className="lg:col-span-4 flex justify-center border-b lg:border-b-0 lg:border-r border-ink/5 pb-8 lg:pb-0 lg:pr-8">
-            <RiskScoreGauge score={report.score} riskLevel={report.riskLevel} size={210} />
+            <RiskScoreGauge
+              score={report.score}
+              riskLevel={report.riskLevel}
+              verdict={report.verdict || report.recommendation}
+              size={210}
+            />
           </div>
 
           {/* Right: Executive Summary & Opportunity Details */}
@@ -198,20 +203,30 @@ export const ResultPage = () => {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {riskFactors.map((rf, idx) => (
-            <RiskFactorCard
-              key={rf.id || idx}
-              severity={rf.severity}
-              severityScore={rf.severityScore}
-              category={rf.category}
-              headline={rf.headline}
-              description={rf.description}
-              evidence={rf.evidence}
-              categoryType={rf.categoryType}
-            />
-          ))}
-        </div>
+        {riskFactors.length === 0 ? (
+          <div className="bg-surface rounded-2xl p-8 text-center border border-ink/5 shadow-subtle space-y-2">
+            <CheckCircle2 className="w-8 h-8 text-risk-low mx-auto" />
+            <h3 className="font-serif text-lg font-semibold text-ink">No Specific Risk Flags Raised</h3>
+            <p className="text-xs text-ink-muted max-w-md mx-auto">
+              No suspicious financial demands, domain mismatches, or fraudulent language patterns were detected in the supplied inputs.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {riskFactors.map((rf, idx) => (
+              <RiskFactorCard
+                key={rf.id || idx}
+                severity={rf.severity}
+                severityScore={rf.severityScore}
+                category={rf.category}
+                headline={rf.headline}
+                description={rf.description}
+                evidence={rf.evidence}
+                categoryType={rf.categoryType}
+              />
+            ))}
+          </div>
+        )}
       </div>
 
       {/* VERIFICATION MATRIX SECTION */}

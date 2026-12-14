@@ -50,3 +50,30 @@ async def test_canva_pdf_metadata_flagged(monkeypatch):
     assert result.score >= 40.0
     assert any("canva" in rf.description.lower() for rf in result.risk_factors)
 
+
+@pytest.mark.asyncio
+async def test_docx_offer_letter_extraction():
+    """Verify DOCX ZIP/XML text extraction extracts readable offer content instead of raw ZIP bytes."""
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    xml_content = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        "<w:body><w:p><w:r><w:t>OFFER OF EMPLOYMENT</w:t></w:r></w:p>"
+        "<w:p><w:r><w:t>Software Engineer at Stripe Inc with annual salary $140,000 and health insurance.</w:t></w:r></w:p>"
+        "</w:body></w:document>"
+    )
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("word/document.xml", xml_content)
+
+    extracted = document_analysis.extract_document_text(buf.getvalue(), "offer.docx")
+    assert "OFFER OF EMPLOYMENT" in extracted
+    assert "Stripe Inc" in extracted
+
+    result = await document_analysis.analyze(document_bytes=buf.getvalue(), document_filename="offer.docx")
+    assert result.analyzed is True
+    assert result.score < 30.0
+
+

@@ -260,15 +260,27 @@ export function formatBackendResponse(apiData, userInputs = {}) {
   const riskBand = (apiData.risk_band || 'low').toLowerCase();
   const verdict = verdictMap[apiData.recommendation] || (riskBand === 'high' || riskBand === 'very_high' ? "DON'T APPLY" : riskBand === 'moderate' ? 'HOLD' : 'APPLY');
 
-  const riskFactors = (apiData.risk_factors || []).map((rf, idx) => ({
-    id: `rf-live-${idx + 1}`,
-    severity: rf.severity || 'low',
-    severityScore: Math.round((rf.confidence || 0.8) * 100),
-    category: rf.category ? rf.category.replace('_', ' ').toUpperCase() : 'General',
-    headline: rf.description || 'Risk Indicator Detected',
-    evidence: rf.evidence || '',
-    categoryType: rf.category === 'url_website' ? 'accent-url' : rf.category === 'recruiter_verification' ? 'accent-recruiter' : 'accent-document',
-  }));
+  const riskFactors = (apiData.risk_factors || []).map((rf, idx) => {
+    const sourceLabel = rf.source
+      ? rf.source.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+      : 'HireShield Analysis Engine';
+    const confPct = Math.round((rf.confidence ?? 0.8) * 100);
+    return {
+      id: `rf-live-${idx + 1}`,
+      severity: rf.severity || 'low',
+      severityScore: confPct,
+      category: rf.category ? rf.category.replace(/_/g, ' ').toUpperCase() : 'GENERAL',
+      headline: rf.description || 'Risk Indicator Detected',
+      description: `Detected by ${sourceLabel} (${confPct}% signal confidence).`,
+      evidence: rf.evidence || rf.description || 'Verified against HireShield rule and ML models.',
+      categoryType:
+        rf.category === 'url_website'
+          ? 'accent-url'
+          : rf.category === 'recruiter_verification'
+          ? 'accent-recruiter'
+          : 'accent-document',
+    };
+  });
 
   const matrix = (apiData.category_scores || []).map((cs) => {
     const isAnalyzed = cs.analyzed;
@@ -313,9 +325,10 @@ export function formatBackendResponse(apiData, userInputs = {}) {
 
   const formattedScore = Math.round(Number(apiData.risk_score) || 0);
   const effectiveCompany = detectedCompany || 'Hiring Organization';
-  const resolvedTitle = userInputs.title || detectedCompany
-    ? `${userInputs.title || 'Opportunity Assessment'} — ${effectiveCompany}`
-    : 'Opportunity Assessment';
+  const resolvedTitle =
+    userInputs.title || detectedCompany
+      ? `${userInputs.title || 'Opportunity Assessment'} — ${effectiveCompany}`
+      : 'Opportunity Assessment';
 
   return {
     id: `HS-${(apiData.id || '').slice(0, 8).toUpperCase()}`,

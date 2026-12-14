@@ -277,10 +277,11 @@ export const AnalyzePage = () => {
                 )}
               </div>
               <input
-                type="url"
+                type="text"
+                inputMode="url"
                 value={urlInput}
                 onChange={(e) => { setUrlInput(e.target.value); setValidationError(''); }}
-                placeholder="https://company.com/careers/job-title or https://linkedin.com/jobs/view/..."
+                placeholder="https://company.com/careers/job-title or linkedin.com/jobs/view/..."
                 className="w-full bg-canvas border border-ink/10 rounded-2xl px-5 py-3.5 text-sm text-ink placeholder-ink-subtle focus:outline-none focus:border-primary transition-all"
               />
               <p className="text-xs text-ink-subtle">
@@ -322,36 +323,62 @@ export const AnalyzePage = () => {
               <label className="block text-xs font-semibold uppercase tracking-wider text-ink-muted">
                 Upload Offer Letter or Contract PDF
               </label>
-              <label className="border-2 border-dashed border-ink/15 bg-canvas rounded-3xl p-8 text-center space-y-3 hover:border-primary/40 transition-all cursor-pointer block">
-                <input
-                  type="file"
-                  accept=".pdf,.docx,.txt"
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
-                <div className="w-12 h-12 rounded-full bg-secondary-container text-primary flex items-center justify-center mx-auto">
-                  <Upload className="w-6 h-6" />
+              <div className="border-2 border-dashed border-ink/15 bg-canvas rounded-3xl p-8 text-center space-y-4 hover:border-primary/40 transition-all">
+                <label className="cursor-pointer block space-y-3">
+                  <input
+                    type="file"
+                    accept=".pdf,.docx,.txt"
+                    onChange={handleFileChange}
+                    className="hidden"
+                  />
+                  <div className="w-12 h-12 rounded-full bg-secondary-container text-primary flex items-center justify-center mx-auto">
+                    <Upload className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold text-ink">
+                      {fileName ? fileName : 'Click to select or drag PDF, DOCX, or TXT offer document'}
+                    </p>
+                    <p className="text-xs text-ink-subtle mt-1">Supports PDF, DOCX, TXT (Max 10MB)</p>
+                  </div>
+                </label>
+
+                <div className="flex justify-center">
+                  {fileName ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFileObject(null);
+                        setFileName('');
+                        setValidationError('');
+                      }}
+                      className="px-4 py-1.5 rounded-full bg-surface border border-ink/10 text-xs font-semibold text-risk-high hover:bg-risk-high-bg transition-colors"
+                    >
+                      Remove Selected File
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const sampleOfferContent = [
+                          'OFFER OF EMPLOYMENT — APEX GLOBAL SOLUTIONS INC.',
+                          'Candidate Selection: Direct selection without interview based on resume.',
+                          'Onboarding Requirement: Candidate must pay a refundable laptop security deposit of Rs 4,850 via UPI (hrfee@okaxis) before equipment dispatch.',
+                          'Please contact HR on Telegram (@apex_hr_onboarding) or placement@gmail.com to confirm.',
+                        ].join('\n\n');
+                        const sampleFile = new File([sampleOfferContent], 'Sample_Offer_Letter.txt', {
+                          type: 'text/plain',
+                        });
+                        setFileObject(sampleFile);
+                        setFileName(sampleFile.name);
+                        setValidationError('');
+                      }}
+                      className="px-4 py-1.5 rounded-full bg-surface border border-ink/10 text-xs font-semibold text-ink-muted hover:text-ink transition-colors"
+                    >
+                      Load Sample Offer Letter
+                    </button>
+                  )}
                 </div>
-                <div>
-                  <p className="text-sm font-semibold text-ink">
-                    {fileName ? fileName : 'Click to select or drag PDF offer document'}
-                  </p>
-                  <p className="text-xs text-ink-subtle mt-1">Supports PDF, DOCX (Max 10MB)</p>
-                </div>
-                {!fileName && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      setFileName('Job_Offer_Letter.pdf');
-                      setValidationError('');
-                    }}
-                    className="px-4 py-1.5 rounded-full bg-surface border border-ink/10 text-xs font-semibold text-ink-muted hover:text-ink"
-                  >
-                    Simulate Selecting File
-                  </button>
-                )}
-              </label>
+              </div>
             </div>
           )}
 
@@ -365,7 +392,7 @@ export const AnalyzePage = () => {
                 <input
                   type="text"
                   value={companyName}
-                  onChange={(e) => setCompanyName(e.target.value)}
+                  onChange={(e) => { setCompanyName(e.target.value); setValidationError(''); }}
                   placeholder="e.g. Tata Consultancy Services, Stripe, Infosys"
                   className="w-full bg-canvas border border-ink/10 rounded-2xl px-5 py-3 text-sm text-ink placeholder-ink-subtle focus:outline-none focus:border-primary"
                 />
@@ -378,7 +405,7 @@ export const AnalyzePage = () => {
                   <input
                     type="email"
                     value={recruiterEmail}
-                    onChange={(e) => setRecruiterEmail(e.target.value)}
+                    onChange={(e) => { setRecruiterEmail(e.target.value); setValidationError(''); }}
                     placeholder="recruiter@company-hr.com"
                     className="w-full bg-canvas border border-ink/10 rounded-2xl px-5 py-3 text-sm text-ink placeholder-ink-subtle focus:outline-none focus:border-primary"
                   />
@@ -390,7 +417,7 @@ export const AnalyzePage = () => {
                   <input
                     type="text"
                     value={recruiterName}
-                    onChange={(e) => setRecruiterName(e.target.value)}
+                    onChange={(e) => { setRecruiterName(e.target.value); setValidationError(''); }}
                     placeholder="e.g. Sarah Jenkins (HR Director)"
                     className="w-full bg-canvas border border-ink/10 rounded-2xl px-5 py-3 text-sm text-ink placeholder-ink-subtle focus:outline-none focus:border-primary"
                   />
@@ -403,7 +430,7 @@ export const AnalyzePage = () => {
                 <input
                   type="tel"
                   value={recruiterPhone}
-                  onChange={(e) => setRecruiterPhone(e.target.value)}
+                  onChange={(e) => { setRecruiterPhone(e.target.value); setValidationError(''); }}
                   placeholder="e.g. +91 9876543210"
                   className="w-full bg-canvas border border-ink/10 rounded-2xl px-5 py-3 text-sm text-ink placeholder-ink-subtle focus:outline-none focus:border-primary"
                 />
@@ -423,7 +450,7 @@ export const AnalyzePage = () => {
               <textarea
                 rows={6}
                 value={messageInput}
-                onChange={(e) => setMessageInput(e.target.value)}
+                onChange={(e) => { setMessageInput(e.target.value); setValidationError(''); }}
                 placeholder="Paste the email, Telegram/WhatsApp interview message, or offer message received..."
                 className="w-full bg-canvas border border-ink/10 rounded-2xl p-5 text-sm text-ink placeholder-ink-subtle focus:outline-none focus:border-primary transition-all resize-none font-sans"
               />
@@ -448,12 +475,12 @@ export const AnalyzePage = () => {
               <span>Multi-layer AI verification protocol active (Free • No sign-in required)</span>
             </div>
 
-            <div className="flex items-center gap-3 w-full sm:w-auto">
+            <div className="flex items-center gap-3 w-full sm:w-auto flex-shrink-0">
               {hasAnyInput && (
                 <button
                   type="button"
                   onClick={handleClearAll}
-                  className="w-full sm:w-auto px-5 py-3 rounded-full bg-surface border border-ink/10 text-ink-muted hover:text-ink hover:bg-surface-2 text-xs font-semibold transition-all flex items-center justify-center gap-1.5"
+                  className="w-full sm:w-auto px-5 py-3 rounded-full bg-surface border border-ink/10 text-ink-muted hover:text-ink hover:bg-surface-2 text-xs font-semibold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>Clear All</span>
@@ -463,7 +490,7 @@ export const AnalyzePage = () => {
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full sm:w-auto px-8 py-3.5 rounded-full bg-primary text-surface text-xs font-bold shadow-subtle hover:bg-primary-container transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                className="w-full sm:w-auto px-8 py-3.5 rounded-full bg-primary text-surface text-xs font-bold shadow-subtle hover:bg-primary-container transition-all flex items-center justify-center gap-2 disabled:opacity-50 whitespace-nowrap"
               >
                 <span>{isSubmitting ? 'Scanning...' : 'Run HireShield Scan'}</span>
                 <ArrowRight className="w-4 h-4" />

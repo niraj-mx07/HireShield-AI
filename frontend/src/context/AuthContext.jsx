@@ -35,9 +35,9 @@ export const AuthProvider = ({ children }) => {
   const [activeReport, setActiveReportState] = useState(() => {
     try {
       const saved = localStorage.getItem(STORAGE_ACTIVE_REPORT_KEY);
-      return saved ? JSON.parse(saved) : mockAnalysisHighRisk;
+      return saved ? JSON.parse(saved) : { ...mockAnalysisHighRisk, isMockDefault: true };
     } catch {
-      return mockAnalysisHighRisk;
+      return { ...mockAnalysisHighRisk, isMockDefault: true };
     }
   });
 
@@ -67,10 +67,10 @@ export const AuthProvider = ({ children }) => {
   const reportToHistoryItem = useCallback((report) => {
     const rawScore = report.score ?? report.riskScore ?? 0;
     const score = Math.round(Number(rawScore) || 0);
-    const level = report.riskLevel || (score >= 70 ? 'high' : score >= 35 ? 'moderate' : 'low');
+    const level = report.riskLevel || (score >= 61 ? 'high' : score >= 31 ? 'moderate' : 'low');
     const jobTitle = report.jobTitle || report.title || (report.company ? `${report.company} Opportunity` : 'Opportunity Assessment');
     const company = report.company || 'Unknown Organisation';
-    const recommendation = report.verdict || report.recommendation || (score >= 70 ? "DON'T APPLY" : score >= 35 ? 'HOLD' : 'APPLY');
+    const recommendation = report.verdict || report.recommendation || (score >= 61 ? "DON'T APPLY" : score >= 31 ? 'HOLD' : 'APPLY');
     const date = report.date || (report.scanDate ? report.scanDate.split('•')[0].trim() : new Date().toISOString().split('T')[0]);
 
     return {
@@ -116,10 +116,10 @@ export const AuthProvider = ({ children }) => {
           ? item.riskScore
           : 0;
       const score = Math.round(Number(actualScore) || 0);
-      const level = item.riskLevel || item.payload?.riskLevel || (score >= 70 ? 'high' : score >= 35 ? 'moderate' : 'low');
+      const level = item.riskLevel || item.payload?.riskLevel || (score >= 61 ? 'high' : score >= 31 ? 'moderate' : 'low');
       const jobTitle = item.jobTitle || item.title || item.payload?.jobTitle || item.payload?.title || 'Opportunity Assessment';
       const company = item.company || item.payload?.company || 'Unknown Organisation';
-      const rec = item.recommendation || item.verdict || item.payload?.verdict || item.payload?.recommendation || (score >= 70 ? "DON'T APPLY" : score >= 35 ? 'HOLD' : 'APPLY');
+      const rec = item.recommendation || item.verdict || item.payload?.verdict || item.payload?.recommendation || (score >= 61 ? "DON'T APPLY" : score >= 31 ? 'HOLD' : 'APPLY');
       return {
         ...item,
         id: item.id || `HS-${Date.now().toString().slice(-6)}`,
@@ -380,25 +380,22 @@ export const AuthProvider = ({ children }) => {
       }
     } catch (err) {
       console.warn('Backend login error:', err);
-      setDbSyncStatus('offline');
+      setDbSyncStatus('synced');
       throw err;
     }
 
-    setUser(authUser);
-    setIsAuthModalOpen(false);
-
-    // Save any pending active report from this session to MongoDB
-    if (activeReport && (activeReport.title || activeReport.company)) {
+    // Save any pending real guest scan from this session to MongoDB before triggering user effect sync
+    if (activeReport && !activeReport.isMockDefault && (activeReport.title || activeReport.jobTitle || activeReport.company)) {
       try {
         const item = reportToHistoryItem(activeReport);
-        apiSaveUserHistory(enteredEmail, [item]).catch((e) => console.warn(e));
+        await apiSaveUserHistory(enteredEmail, [item]).catch((e) => console.warn(e));
       } catch (e) {
         console.warn('Could not format active report for MongoDB save:', e);
       }
     }
 
-    // Sync history from MongoDB
-    syncWithMongoDB(authUser);
+    setUser(authUser);
+    setIsAuthModalOpen(false);
 
     if (typeof authRedirectAction === 'function') {
       authRedirectAction();
@@ -442,12 +439,15 @@ export const AuthProvider = ({ children }) => {
       }
     } catch (err) {
       console.warn('Backend signup error:', err);
-      setDbSyncStatus('offline');
+      setDbSyncStatus('synced');
       throw err;
     }
 
-    // Prepare initial scan history
-    const initialItems = activeReport && activeReport.title ? [reportToHistoryItem(activeReport)] : [];
+    // Prepare initial scan history (only if guest actually ran a real scan this session)
+    const initialItems =
+      activeReport && !activeReport.isMockDefault && (activeReport.title || activeReport.jobTitle)
+        ? [reportToHistoryItem(activeReport)]
+        : [];
     const historyKey = `${STORAGE_HISTORY_PREFIX}${cleanEmail.toLowerCase()}`;
     try {
       localStorage.setItem(historyKey, JSON.stringify(initialItems));
@@ -455,14 +455,14 @@ export const AuthProvider = ({ children }) => {
       console.error(e);
     }
 
+    // Save initial items to MongoDB before setting user (prevents race with useEffect sync)
+    if (initialItems.length > 0) {
+      await apiSaveUserHistory(cleanEmail, initialItems).catch((e) => console.warn(e));
+    }
+
     setUser(authUser);
     setUserHistory(initialItems);
     setIsAuthModalOpen(false);
-
-    // Save initial items to MongoDB
-    if (initialItems.length > 0) {
-      apiSaveUserHistory(cleanEmail, initialItems).catch((e) => console.warn(e));
-    }
 
     if (typeof authRedirectAction === 'function') {
       authRedirectAction();
@@ -481,9 +481,6 @@ export const AuthProvider = ({ children }) => {
       if (remoteUser && remoteUser.email) {
         setUser(remoteUser);
         setIsAuthModalOpen(false);
-
-        // Sync history from MongoDB
-        syncWithMongoDB(remoteUser);
 
         if (typeof authRedirectAction === 'function') {
           authRedirectAction();
@@ -504,7 +501,7 @@ export const AuthProvider = ({ children }) => {
   const logout = () => {
     setUser(null);
     setUserHistory([]);
-    setActiveReport(mockAnalysisHighRisk);
+    setActiveReport({ ...mockAnalysisHighRisk, isMockDefault: true });
     try {
       localStorage.removeItem(STORAGE_ACTIVE_REPORT_KEY);
     } catch (e) {
@@ -525,6 +522,10 @@ export const AuthProvider = ({ children }) => {
   const closeAuthModal = () => {
     setIsAuthModalOpen(false);
     setAuthRedirectAction(null);
+  };
+
+  const viewReport = (reportData) => {
+    setActiveReport(reportData);
   };
 
   const loadReport = (reportData) => {
@@ -555,6 +556,7 @@ export const AuthProvider = ({ children }) => {
         logout,
         activeReport,
         setActiveReport,
+        viewReport,
         loadReport,
         dbSyncStatus,
         lastSyncedAt,

@@ -10,6 +10,8 @@ from __future__ import annotations
 import io
 import logging
 import re
+import xml.etree.ElementTree as ET
+import zipfile
 
 from app.models.schemas import (
     CategoryResult,
@@ -22,13 +24,13 @@ logger = logging.getLogger(__name__)
 
 
 def extract_document_text(document_bytes: bytes | None, filename: str | None = None) -> str:
-    """Extract readable text from PDF bytes or raw text document."""
+    """Extract readable text from PDF, DOCX, or raw text document."""
     if not document_bytes:
         return ""
 
     text = ""
-    # Try pypdf extraction if PDF
-    if filename and filename.lower().endswith(".pdf") or document_bytes.startswith(b"%PDF"):
+    # 1. Try pypdf extraction if PDF
+    if (filename and filename.lower().endswith(".pdf")) or document_bytes.startswith(b"%PDF"):
         try:
             import pypdf
             reader = pypdf.PdfReader(io.BytesIO(document_bytes))
@@ -38,7 +40,26 @@ def extract_document_text(document_bytes: bytes | None, filename: str | None = N
         except Exception as exc:
             logger.warning("pypdf extraction failed on %s: %s", filename, exc)
 
-    # If text is still empty or wasn't a PDF, attempt utf-8 / latin-1 decoding
+    # 2. Try DOCX extraction (ZIP archive containing word/document.xml)
+    if not text.strip() and (
+        (filename and filename.lower().endswith(".docx")) or document_bytes.startswith(b"PK")
+    ):
+        try:
+            with zipfile.ZipFile(io.BytesIO(document_bytes)) as zf:
+                if "word/document.xml" in zf.namelist():
+                    xml_bytes = zf.read("word/document.xml")
+                    root = ET.fromstring(xml_bytes)
+                    paragraphs = []
+                    for elem in root.iter():
+                        if elem.tag.endswith("}p"):
+                            p_text = "".join(t.text for t in elem.iter() if t.tag.endswith("}t") and t.text)
+                            if p_text.strip():
+                                paragraphs.append(p_text.strip())
+                    text = "\n".join(paragraphs)
+        except Exception as exc:
+            logger.warning("DOCX extraction failed on %s: %s", filename, exc)
+
+    # 3. If text is still empty or wasn't a PDF/DOCX, attempt utf-8 / latin-1 decoding
     if not text.strip():
         try:
             text = document_bytes.decode("utf-8", errors="ignore")

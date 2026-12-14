@@ -50,7 +50,8 @@ async def _startup_background_init() -> None:
                 timeout=6.0,
             )
             await asyncio.wait_for(db.user_history.create_index("id"), timeout=6.0)
-            logger.info("MongoDB Atlas / cluster connected and indexes initialized (users, user_history).")
+            await asyncio.wait_for(db.scam_reports.create_index("indicator_value"), timeout=6.0)
+            logger.info("MongoDB connected and indexes initialized (users, user_history, scam_reports).")
     except Exception as exc:
         logger.warning("MongoDB connect/index init failed or cluster unreachable: %s", exc)
 

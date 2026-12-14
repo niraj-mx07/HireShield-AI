@@ -23,7 +23,7 @@ import {
 
 export const LandingPage = () => {
   const navigate = useNavigate();
-  const { loadReport } = useAuth();
+  const { viewReport } = useAuth();
 
   return (
     <div className="space-y-24 pb-16">
@@ -91,7 +91,7 @@ export const LandingPage = () => {
               {/* High Risk Scam Preview Card */}
               <div
                 onClick={() => {
-                  loadReport(mockAnalysisHighRisk);
+                  viewReport({ ...mockAnalysisHighRisk, isMockDefault: true });
                   navigate('/analyze/result');
                 }}
                 className="bg-surface rounded-3xl p-6 shadow-floating border border-risk-high/30 cursor-pointer hover:scale-[1.02] transition-all duration-300 group"
@@ -118,7 +118,7 @@ export const LandingPage = () => {
               {/* Legitimate Safe Offer Preview Card */}
               <div
                 onClick={() => {
-                  loadReport(mockAnalysisLowRisk);
+                  viewReport({ ...mockAnalysisLowRisk, isMockDefault: true });
                   navigate('/analyze/result');
                 }}
                 className="bg-surface rounded-3xl p-6 shadow-floating border border-risk-low/30 cursor-pointer hover:scale-[1.02] transition-all duration-300 relative z-10 ml-0 sm:ml-6 group"

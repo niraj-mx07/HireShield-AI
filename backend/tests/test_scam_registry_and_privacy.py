@@ -22,3 +22,19 @@ def test_pii_redaction_aadhaar_pan_ssn_card():
     assert "ABCDE1234F" not in redacted
     assert "2345 6789 0123" not in redacted
     assert "4111 2222 3333 4444" not in redacted
+
+
+@pytest.mark.asyncio
+async def test_scam_lookup_escapes_special_regex_chars():
+    """Verify searching phone numbers or indicators starting with '+' does not raise a Mongo regex error."""
+    from app.database import connect, disconnect
+    from app.api.routes import lookup_scam
+
+    await connect()
+    try:
+        res = await lookup_scam(indicator="+91 9876543210")
+        assert "found" in res
+        assert res["query"] == "+91 9876543210"
+    finally:
+        await disconnect()
+

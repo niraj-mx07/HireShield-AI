@@ -7,7 +7,7 @@ import { StatCard } from '../components/StatCard';
 import { getScanCounts } from '../data/mockData';
 
 export const DashboardPage = () => {
-  const { user, isLoggedIn, userHistory, openAuthModal, loadReport, dbSyncStatus, lastSyncedAt } = useAuth();
+  const { user, isLoggedIn, userHistory, openAuthModal, viewReport, dbSyncStatus, lastSyncedAt } = useAuth();
   const navigate = useNavigate();
 
   // Locked Guest Preview State if not logged in
@@ -51,19 +51,20 @@ export const DashboardPage = () => {
   // Dynamic Chart Data calculated from actual user scan dates
   const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const dayBuckets = {
-    Mon: { day: 'Mon', highRisk: 0, safe: 0 },
-    Tue: { day: 'Tue', highRisk: 0, safe: 0 },
-    Wed: { day: 'Wed', highRisk: 0, safe: 0 },
-    Thu: { day: 'Thu', highRisk: 0, safe: 0 },
-    Fri: { day: 'Fri', highRisk: 0, safe: 0 },
-    Sat: { day: 'Sat', highRisk: 0, safe: 0 },
-    Sun: { day: 'Sun', highRisk: 0, safe: 0 },
+    Mon: { day: 'Mon', highRisk: 0, moderate: 0, safe: 0 },
+    Tue: { day: 'Tue', highRisk: 0, moderate: 0, safe: 0 },
+    Wed: { day: 'Wed', highRisk: 0, moderate: 0, safe: 0 },
+    Thu: { day: 'Thu', highRisk: 0, moderate: 0, safe: 0 },
+    Fri: { day: 'Fri', highRisk: 0, moderate: 0, safe: 0 },
+    Sat: { day: 'Sat', highRisk: 0, moderate: 0, safe: 0 },
+    Sun: { day: 'Sun', highRisk: 0, moderate: 0, safe: 0 },
   };
 
   historyList.forEach((item) => {
     let dayName = null;
     try {
-      const dateStr = item.date || item.created_at || item.scanDate;
+      const rawDate = item.created_at || item.date || item.scanDate;
+      const dateStr = typeof rawDate === 'string' ? rawDate.split('•')[0].trim() : rawDate;
       if (dateStr) {
         const d = new Date(dateStr);
         if (!isNaN(d.getTime())) {
@@ -73,10 +74,12 @@ export const DashboardPage = () => {
     } catch {
       // ignore parse error
     }
-    const targetDay = dayName || 'Sat';
+    const targetDay = dayName || days[new Date().getDay()];
     if (dayBuckets[targetDay]) {
       if (item.riskLevel === 'high') {
         dayBuckets[targetDay].highRisk += 1;
+      } else if (item.riskLevel === 'moderate') {
+        dayBuckets[targetDay].moderate += 1;
       } else {
         dayBuckets[targetDay].safe += 1;
       }
@@ -111,7 +114,7 @@ export const DashboardPage = () => {
   };
 
   const handleRowClick = (item) => {
-    loadReport(item.payload);
+    viewReport(item.payload || item);
     navigate('/analyze/result');
   };
 
@@ -206,6 +209,7 @@ export const DashboardPage = () => {
                 />
                 <Legend iconType="circle" wrapperStyle={{ paddingTop: '12px', fontSize: '11px', color: '#414941' }} />
                 <Bar dataKey="highRisk" name="High Risk Scams" fill="#ba1a1a" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="moderate" name="Moderate (Hold)" fill="#b45309" radius={[6, 6, 0, 0]} />
                 <Bar dataKey="safe" name="Safe / Verified" fill="#1e5631" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>

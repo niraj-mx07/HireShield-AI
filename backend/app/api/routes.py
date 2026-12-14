@@ -16,12 +16,14 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 import uuid
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import Any, List, Optional
 
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Body, File, Form, HTTPException, Query, UploadFile, status
+from pymongo.errors import DuplicateKeyError
 
 from app.database import get_database
 from app.models.schemas import (
@@ -57,6 +59,20 @@ router = APIRouter(prefix="/api/v1", tags=["assessments"])
 def _hash_password(password: str) -> str:
     """Hash candidate password using secure utility."""
     return hash_password(password)
+
+
+def _require_db():
+    """Return initialized MongoDB database handle or raise HTTP 503."""
+    try:
+        return get_database()
+    except RuntimeError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database service is currently unavailable. Please verify MongoDB is running.",
+        )
+
+
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
 
 
 
@@ -124,6 +140,16 @@ async def create_assessment_with_upload(
     )
 
     document_bytes = await document.read()
+    if not document_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Uploaded document is empty. Please upload a valid PDF, DOCX, or TXT file.",
+        )
+    if len(document_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Uploaded document exceeds the 10 MB size limit.",
+        )
     return await run_assessment(
         request,
         document_bytes=document_bytes,
@@ -145,7 +171,7 @@ async def list_assessments(
     limit: int = Query(20, ge=1, le=100, description="Maximum records to return"),
 ):
     """List stored assessments with lightweight summary fields."""
-    db = get_database()
+    db = _require_db()
     cursor = (
         db.assessments
         .find({}, {
@@ -188,7 +214,7 @@ async def list_assessments(
 )
 async def get_assessment(assessment_id: str) -> AssessmentResponse:
     """Retrieve a stored assessment by ID."""
-    db = get_database()
+    db = _require_db()
     doc = await db.assessments.find_one({"id": assessment_id})
 
     if doc is None:
@@ -224,7 +250,7 @@ async def get_assessment(assessment_id: str) -> AssessmentResponse:
 )
 async def report_scam(report: ScamReportRequest) -> ScamReportResponse:
     """Submit a scam indicator to the community defense database."""
-    db = get_database()
+    db = _require_db()
     report_id = uuid.uuid4().hex
     now = datetime.now(timezone.utc)
 
@@ -259,11 +285,11 @@ async def lookup_scam(
     indicator: str = Query(..., min_length=2, description="Indicator value to search (e.g. phone, UPI, email, handle)")
 ):
     """Search community blacklist for matches."""
-    db = get_database()
+    db = _require_db()
     clean_val = indicator.strip().lower()
     
-    # Case-insensitive substring search
-    regex_query = {"indicator_value": {"$regex": clean_val, "$options": "i"}}
+    # Safe case-insensitive substring search (escapes special regex characters like '+')
+    regex_query = {"indicator_value": {"$regex": re.escape(clean_val), "$options": "i"}}
     matches = await db.scam_reports.find(regex_query).to_list(length=10)
 
     found = len(matches) > 0
@@ -292,7 +318,7 @@ async def lookup_scam(
 )
 async def get_recent_scams(limit: int = Query(10, ge=1, le=50)):
     """Fetch recent community scam reports."""
-    db = get_database()
+    db = _require_db()
     cursor = db.scam_reports.find().sort("reported_at", -1).limit(limit)
     reports = await cursor.to_list(length=limit)
 
@@ -324,9 +350,19 @@ async def get_recent_scams(limit: int = Query(10, ge=1, le=50)):
     description="Registers a persistent candidate account in MongoDB.",
 )
 async def signup_user(req: UserRegisterRequest) -> UserProfileResponse:
-    db = get_database()
+    db = _require_db()
     clean_email = req.email.strip().lower()
     clean_name = req.name.strip()
+    if not clean_name:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please provide your full name.",
+        )
+    if "@" not in clean_email or "." not in clean_email.split("@")[-1]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please provide a valid email address.",
+        )
     now_str = datetime.now(timezone.utc).isoformat()
 
     existing = await db.users.find_one({"email": clean_email})
@@ -353,8 +389,17 @@ async def signup_user(req: UserRegisterRequest) -> UserProfileResponse:
 
     try:
         await db.users.insert_one(user_doc)
+    except DuplicateKeyError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email already exists. Please sign in instead.",
+        )
     except Exception as exc:
         logger.warning("MongoDB user insert error: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to create account right now. Please try again.",
+        )
 
     token = create_access_token({"sub": user_id, "email": clean_email, "role": role})
     return UserProfileResponse(
@@ -377,76 +422,49 @@ async def signup_user(req: UserRegisterRequest) -> UserProfileResponse:
 @router.post(
     "/auth/login",
     response_model=UserProfileResponse,
-    summary="Sign in or auto-provision candidate profile",
-    description="Authenticates or auto-provisions a candidate profile in MongoDB.",
+    summary="Sign in to candidate profile",
+    description="Authenticates an existing candidate profile in MongoDB.",
 )
 async def login_user(req: UserLoginRequest) -> UserProfileResponse:
-    db = get_database()
+    db = _require_db()
     clean_email = req.email.strip().lower()
     now_str = datetime.now(timezone.utc).isoformat()
 
     existing = await db.users.find_one({"email": clean_email})
-    if existing:
-        # Enforce password authentication if account is password-protected
-        stored_hash = existing.get("password_hash")
-        if stored_hash:
-            if not req.password or not verify_password(req.password, stored_hash):
-                raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail="Invalid credentials. Please verify your password.",
-                )
-
-        stats = await _compute_user_stats(db, clean_email)
-        user_id = existing.get("id", f"USR-{uuid.uuid4().hex[:6].upper()}")
-        role = existing.get("role", "Candidate / Job Seeker")
-        token = create_access_token({"sub": user_id, "email": clean_email, "role": role})
-        return UserProfileResponse(
-            id=user_id,
-            name=existing.get("name", clean_email.split("@")[0].capitalize()),
-            email=clean_email,
-            role=role,
-            avatar=existing.get("avatar", "U"),
-            created_at=existing.get("created_at", now_str),
-            updated_at=existing.get("updated_at"),
-            access_token=token,
-            token_type="bearer",
-            **stats,
+    if not existing:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="No account found with this email. Please create an account first.",
         )
 
-    prefix = clean_email.split("@")[0].replace(".", " ").replace("_", " ").title()
-    name = req.name.strip() if req.name else prefix or "Candidate"
-    user_id = f"USR-{uuid.uuid4().hex[:8].upper()}"
-    avatar = name[:1].upper() if name else "U"
-    role = "Candidate / Job Seeker"
+    # Enforce Google Sign-In if account was created via Google without a password
+    stored_hash = existing.get("password_hash")
+    if existing.get("provider") == "google" and not stored_hash:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This account is linked with Google Sign-In. Please continue with Google.",
+        )
 
-    user_doc = {
-        "id": user_id,
-        "name": name,
-        "email": clean_email,
-        "role": role,
-        "avatar": avatar,
-        "created_at": now_str,
-        "updated_at": now_str,
-    }
-    if req.password:
-        user_doc["password_hash"] = _hash_password(req.password)
+    # Enforce password authentication if account is password-protected
+    if stored_hash:
+        if not req.password or not verify_password(req.password, stored_hash):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid credentials. Please verify your email or password.",
+            )
 
-    try:
-        await db.users.insert_one(user_doc)
-        stats = await _compute_user_stats(db, clean_email)
-    except Exception as exc:
-        logger.warning("MongoDB login user auto-provision error: %s", exc)
-        stats = {"total_scans": 0, "high_risk_scans": 0, "safe_scans": 0, "moderate_scans": 0}
-
+    stats = await _compute_user_stats(db, clean_email)
+    user_id = existing.get("id", f"USR-{uuid.uuid4().hex[:6].upper()}")
+    role = existing.get("role", "Candidate / Job Seeker")
     token = create_access_token({"sub": user_id, "email": clean_email, "role": role})
     return UserProfileResponse(
         id=user_id,
-        name=name,
+        name=existing.get("name", clean_email.split("@")[0].capitalize()),
         email=clean_email,
         role=role,
-        avatar=avatar,
-        created_at=now_str,
-        updated_at=now_str,
+        avatar=existing.get("avatar", "U"),
+        created_at=existing.get("created_at", now_str),
+        updated_at=existing.get("updated_at"),
         access_token=token,
         token_type="bearer",
         **stats,
@@ -460,35 +478,51 @@ async def login_user(req: UserLoginRequest) -> UserProfileResponse:
 )
 async def google_auth_user(req: UserGoogleAuthRequest) -> UserProfileResponse:
     """Validate Google ID Token credential and authenticate / register user."""
-    import json
-    import urllib.request
-    from urllib.error import HTTPError, URLError
+    import httpx
 
     credential = req.credential.strip()
     if not credential:
         raise HTTPException(status_code=400, detail="Missing Google credential token.")
 
-    # 1. Validate Google ID token directly with Google OAuth2 tokeninfo endpoint
-    tokeninfo_url = f"https://oauth2.googleapis.com/tokeninfo?id_token={credential}"
+    # 1. Validate Google ID token asynchronously with Google OAuth2 tokeninfo endpoint
     try:
-        req_obj = urllib.request.Request(tokeninfo_url, headers={"User-Agent": "HireShield-AI"})
-        with urllib.request.urlopen(req_obj, timeout=6.0) as resp:
-            data = json.loads(resp.read().decode())
-    except (HTTPError, URLError, Exception) as exc:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            resp = await client.get(
+                "https://oauth2.googleapis.com/tokeninfo",
+                params={"id_token": credential},
+                headers={"User-Agent": "HireShield-AI"},
+            )
+        if resp.status_code != 200:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Google token verification failed or expired.",
+            )
+        data = resp.json()
+    except HTTPException:
+        raise
+    except Exception as exc:
         logger.warning("Google OAuth tokeninfo validation failed: %s", exc)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Google token verification failed or expired.",
         )
 
+    iss = data.get("iss", "")
+    if iss and iss not in ("accounts.google.com", "https://accounts.google.com"):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid Google token issuer.",
+        )
+
     clean_email = data.get("email", "").strip().lower()
-    if not clean_email or not data.get("email_verified", True):
+    email_verified = str(data.get("email_verified", "")).lower() == "true"
+    if not clean_email or not email_verified:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Valid verified email address required from Google account.",
         )
 
-    db = get_database()
+    db = _require_db()
     name = data.get("name") or clean_email.split("@")[0].title()
     picture = data.get("picture")
     avatar = picture or name[:1].upper()
@@ -563,7 +597,7 @@ async def google_auth_user(req: UserGoogleAuthRequest) -> UserProfileResponse:
     summary="Get user profile and statistics",
 )
 async def get_user_profile(user_identifier: str) -> UserProfileResponse:
-    db = get_database()
+    db = _require_db()
     clean_id = user_identifier.strip().lower()
     user = await db.users.find_one({
         "$or": [{"email": clean_id}, {"id": user_identifier.strip()}]
@@ -598,7 +632,7 @@ async def get_user_profile(user_identifier: str) -> UserProfileResponse:
 async def update_user_profile(
     user_identifier: str, req: UserProfileUpdateRequest
 ) -> UserProfileResponse:
-    db = get_database()
+    db = _require_db()
     clean_id = user_identifier.strip().lower()
     update_data = {}
     if req.name is not None and req.name.strip():
@@ -628,7 +662,7 @@ async def update_user_profile(
     description="Fetch persistent scans belonging to this user, sorted newest first.",
 )
 async def get_user_history(user_identifier: str):
-    db = get_database()
+    db = _require_db()
     clean_id = user_identifier.strip().lower()
 
     cursor = db.user_history.find(
@@ -649,8 +683,8 @@ async def get_user_history(user_identifier: str):
     summary="Save or batch sync assessment scans to MongoDB user history",
     description="Persist assessment scan records for this user.",
 )
-async def save_user_history(user_identifier: str, body: dict | list):
-    db = get_database()
+async def save_user_history(user_identifier: str, body: Any = Body(...)):
+    db = _require_db()
     clean_email = user_identifier.strip().lower()
     now_str = datetime.now(timezone.utc).isoformat()
 
@@ -690,7 +724,7 @@ async def save_user_history(user_identifier: str, body: dict | list):
     summary="Delete a single assessment report from user history in MongoDB",
 )
 async def delete_history_item(user_identifier: str, item_id: str):
-    db = get_database()
+    db = _require_db()
     clean_email = user_identifier.strip().lower()
 
     result = await db.user_history.delete_one({
@@ -712,7 +746,7 @@ async def delete_history_item(user_identifier: str, item_id: str):
     summary="Clear all assessment history for a user in MongoDB",
 )
 async def clear_user_history(user_identifier: str):
-    db = get_database()
+    db = _require_db()
     clean_email = user_identifier.strip().lower()
 
     result = await db.user_history.delete_many({
@@ -736,7 +770,7 @@ async def _compute_user_stats(db, email: str) -> dict:
         lvl = s.get("riskLevel") or s.get("risk_level")
         if not lvl:
             sc = s.get("riskScore", s.get("score", 0))
-            lvl = "high" if sc >= 70 else "moderate" if sc >= 35 else "low"
+            lvl = "high" if sc >= 61 else "moderate" if sc >= 31 else "low"
         if lvl == "high":
             high += 1
         elif lvl == "moderate":

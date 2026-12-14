@@ -1,8 +1,25 @@
-import React from 'react';
-import { ShieldCheck, Lock, CheckCircle2, FileText } from 'lucide-react';
+import React, { useState } from 'react';
+import { ShieldCheck, Lock, CheckCircle2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
+const POLICY_DETAILS = {
+  privacy: {
+    title: 'Privacy Policy',
+    body: 'HireShield-AI minimizes collection of personal data and redacts sensitive identifiers (emails, phone numbers, Aadhaar, PAN, SSN, and payment cards) from logs and summaries. Uploaded offer letters are analyzed in memory and never resold or shared with third parties.',
+  },
+  terms: {
+    title: 'Terms of Service',
+    body: 'HireShield-AI provides probabilistic risk indicators, domain verification, and rule-based evidence to support candidate due diligence. Assessments are decision-support tools and do not constitute legal advice or definitive legal determinations.',
+  },
+  security: {
+    title: 'Security Standards',
+    body: 'Passwords are salted and hashed with SHA-256, sessions use signed HS256 JWT tokens, and external DNS/RDAP lookups respect explicit consent controls with strict request timeouts.',
+  },
+};
+
 export const Footer = () => {
+  const [activePolicy, setActivePolicy] = useState(null);
+
   return (
     <footer className="bg-surface-2 border-t border-ink/5 pt-16 pb-12 mt-20">
       <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8">
@@ -65,12 +82,34 @@ export const Footer = () => {
         <div className="pt-8 border-t border-ink/10 flex flex-col sm:flex-row items-center justify-between text-xs text-ink-subtle gap-4">
           <p>© 2026 HireShield-AI. All rights reserved.</p>
           <div className="flex gap-6">
-            <span className="hover:text-ink cursor-pointer">Privacy Policy</span>
-            <span className="hover:text-ink cursor-pointer">Terms of Service</span>
-            <span className="hover:text-ink cursor-pointer">Security Standards</span>
+            <button type="button" onClick={() => setActivePolicy(POLICY_DETAILS.privacy)} className="hover:text-ink cursor-pointer">
+              Privacy Policy
+            </button>
+            <button type="button" onClick={() => setActivePolicy(POLICY_DETAILS.terms)} className="hover:text-ink cursor-pointer">
+              Terms of Service
+            </button>
+            <button type="button" onClick={() => setActivePolicy(POLICY_DETAILS.security)} className="hover:text-ink cursor-pointer">
+              Security Standards
+            </button>
           </div>
         </div>
       </div>
+
+      {activePolicy && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/50 backdrop-blur-sm">
+          <div className="relative w-full max-w-md bg-surface border border-ink/10 rounded-3xl shadow-floating p-6 space-y-3">
+            <button
+              type="button"
+              onClick={() => setActivePolicy(null)}
+              className="absolute top-4 right-4 p-1.5 rounded-full text-ink-muted hover:text-ink hover:bg-surface-2"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <h3 className="font-serif text-xl font-semibold text-ink">{activePolicy.title}</h3>
+            <p className="text-xs text-ink-muted leading-relaxed">{activePolicy.body}</p>
+          </div>
+        </div>
+      )}
     </footer>
   );
 };

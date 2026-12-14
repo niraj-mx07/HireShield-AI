@@ -4,19 +4,20 @@ import { AlertTriangle, AlertCircle, CheckCircle2, ShieldAlert, FileSearch, Glob
 export const RiskFactorCard = ({
   severity = 'high',
   category = 'Financial Red Flags',
-  headline = 'Advance Equipment Fee Clause',
-  description = 'Detailed description of the detected risk factor.',
-  evidence = 'Extracted clause or WHOIS record details.',
+  headline = 'Risk Indicator',
+  description = '',
+  evidence = '',
   severityScore = 85,
   categoryType = 'accent-document'
 }) => {
+  const sev = (severity || 'high').toLowerCase();
   let severityBadge = 'bg-risk-high-bg text-risk-high';
   let SeverityIcon = AlertTriangle;
 
-  if (severity === 'low') {
+  if (sev === 'low') {
     severityBadge = 'bg-risk-low-bg text-risk-low';
     SeverityIcon = CheckCircle2;
-  } else if (severity === 'moderate') {
+  } else if (sev === 'moderate' || sev === 'medium') {
     severityBadge = 'bg-risk-moderate-bg text-risk-moderate';
     SeverityIcon = AlertCircle;
   }
@@ -41,7 +42,11 @@ export const RiskFactorCard = ({
 
           <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold ${severityBadge}`}>
             <SeverityIcon className="w-3.5 h-3.5" />
-            {severity === 'high' ? `High Risk (${severityScore})` : severity === 'moderate' ? `Moderate (${severityScore})` : `Verified Safe (${severityScore})`}
+            {sev === 'high'
+              ? `High Risk (${severityScore})`
+              : sev === 'moderate' || sev === 'medium'
+              ? `Moderate (${severityScore})`
+              : `Verified Safe (${severityScore})`}
           </span>
         </div>
 
@@ -51,20 +56,24 @@ export const RiskFactorCard = ({
         </h3>
 
         {/* Description */}
-        <p className="text-sm text-ink-muted mb-4 leading-relaxed">
-          {description}
-        </p>
+        {description && (
+          <p className="text-sm text-ink-muted mb-4 leading-relaxed">
+            {description}
+          </p>
+        )}
       </div>
 
       {/* Evidence Sub-Panel */}
-      <div className="bg-surface-2 rounded-xl p-4 text-xs font-mono text-ink-muted border border-ink/5 relative overflow-hidden">
-        <div className="text-[10px] font-sans font-bold uppercase tracking-wider text-ink-subtle mb-1">
-          Extracted Evidence Signal
+      {evidence && (
+        <div className="bg-surface-2 rounded-xl p-4 text-xs font-mono text-ink-muted border border-ink/5 relative overflow-hidden">
+          <div className="text-[10px] font-sans font-bold uppercase tracking-wider text-ink-subtle mb-1">
+            Extracted Evidence Signal
+          </div>
+          <p className="text-ink text-xs font-medium font-sans">
+            {evidence}
+          </p>
         </div>
-        <p className="text-ink text-xs font-medium font-sans">
-          {evidence}
-        </p>
-      </div>
+      )}
     </div>
   );
 };

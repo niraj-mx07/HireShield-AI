@@ -31,7 +31,7 @@ export const HistoryPage = () => {
     isLoggedIn,
     userHistory,
     openAuthModal,
-    loadReport,
+    viewReport,
     dbSyncStatus,
     lastSyncedAt,
     refreshDbSync,
@@ -100,13 +100,15 @@ export const HistoryPage = () => {
     if (sortBy === 'highest') return scoreB - scoreA;
     if (sortBy === 'lowest') return scoreA - scoreB;
     // default: newest first
-    const dateA = new Date(a.date || a.scanDate || 0).getTime();
-    const dateB = new Date(b.date || b.scanDate || 0).getTime();
+    const rawA = a.created_at || a.date || (a.scanDate ? a.scanDate.split('•')[0].trim() : 0);
+    const rawB = b.created_at || b.date || (b.scanDate ? b.scanDate.split('•')[0].trim() : 0);
+    const dateA = new Date(rawA || 0).getTime() || 0;
+    const dateB = new Date(rawB || 0).getTime() || 0;
     return dateB - dateA;
   });
 
   const handleSelectReport = (item) => {
-    loadReport(item.payload || item);
+    viewReport(item.payload || item);
     navigate('/analyze/result');
   };
 
@@ -310,13 +312,13 @@ export const HistoryPage = () => {
                         </div>
                       </td>
                       <td className="py-4 px-6 text-ink-muted">{item.company || 'Hiring Entity'}</td>
-                      <td className="py-4 px-6 text-ink-subtle">{item.date || item.scanDate}</td>
-                      <td className="py-4 px-6">
-                        <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${badgeBg}`}>
+                      <td className="py-4 px-6 text-ink-subtle whitespace-nowrap">{item.date || item.scanDate}</td>
+                      <td className="py-4 px-6 whitespace-nowrap">
+                        <span className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-bold whitespace-nowrap ${badgeBg}`}>
                           {item.riskScore ?? item.score ?? 0} / 100
                         </span>
                       </td>
-                      <td className="py-4 px-6">
+                      <td className="py-4 px-6 whitespace-nowrap">
                         <span className="font-semibold text-[11px]">
                           {item.recommendation || item.verdict}
                         </span>
@@ -380,7 +382,7 @@ export const HistoryPage = () => {
       {/* Quick Scan Details Preview Modal */}
       {previewItem && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/60 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="relative w-full max-w-lg bg-surface border border-ink/10 rounded-3xl shadow-floating p-6 sm:p-8 space-y-5 max-h-[90vh] overflow-y-auto">
+          <div className="relative w-full max-w-lg bg-surface border border-ink/10 rounded-3xl shadow-floating p-5 sm:p-6 space-y-4 max-h-[88vh] overflow-y-auto">
             <button
               onClick={() => setPreviewItem(null)}
               className="absolute top-4 right-4 p-2 rounded-full text-ink-muted hover:text-ink hover:bg-surface-2 transition-colors"
@@ -424,15 +426,30 @@ export const HistoryPage = () => {
                   Surfaced Risk Indicators
                 </h4>
                 <div className="space-y-2">
-                  {previewItem.payload.riskFactors.slice(0, 3).map((rf, idx) => (
-                    <div
-                      key={idx}
-                      className="p-3 rounded-xl bg-risk-high-bg border border-risk-high/10 text-xs space-y-1"
-                    >
-                      <div className="font-semibold text-risk-high">{rf.headline || rf.description}</div>
-                      {rf.evidence && <div className="text-ink-muted text-[11px]">{rf.evidence}</div>}
-                    </div>
-                  ))}
+                  {previewItem.payload.riskFactors.slice(0, 3).map((rf, idx) => {
+                    const sev = (rf.severity || 'high').toLowerCase();
+                    const cardClass =
+                      sev === 'low'
+                        ? 'bg-risk-low-bg border-risk-low/10'
+                        : sev === 'moderate' || sev === 'medium'
+                        ? 'bg-risk-moderate-bg border-risk-moderate/10'
+                        : 'bg-risk-high-bg border-risk-high/10';
+                    const titleClass =
+                      sev === 'low'
+                        ? 'text-risk-low'
+                        : sev === 'moderate' || sev === 'medium'
+                        ? 'text-risk-moderate'
+                        : 'text-risk-high';
+                    return (
+                      <div
+                        key={idx}
+                        className={`p-3 rounded-xl border text-xs space-y-1 ${cardClass}`}
+                      >
+                        <div className={`font-semibold ${titleClass}`}>{rf.headline || rf.description}</div>
+                        {rf.evidence && <div className="text-ink-muted text-[11px]">{rf.evidence}</div>}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}

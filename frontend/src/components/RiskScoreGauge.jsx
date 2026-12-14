@@ -1,25 +1,40 @@
 import React from 'react';
 
-export const RiskScoreGauge = ({ score = 88, riskLevel = 'high', size = 190 }) => {
+export const RiskScoreGauge = ({ score = 88, riskLevel = 'high', verdict, size = 190 }) => {
   const radius = 72;
   const strokeWidth = 14;
   const center = size / 2;
   const circumference = 2 * Math.PI * radius;
   
   // Calculate dynamic strokeDashoffset based on score percentage
-  const clampedScore = Math.max(0, Math.min(100, score));
+  const clampedScore = Math.max(0, Math.min(100, Number(score) || 0));
   const strokeDashoffset = circumference - (clampedScore / 100) * circumference;
 
+  const normalizedVerdict = (verdict || '').toUpperCase();
+  const normalizedLevel = (riskLevel || '').toLowerCase();
+
   let strokeColor = '#ba1a1a'; // risk-high
-  let badgeText = 'DON\'T APPLY';
+  let badgeText = "DON'T APPLY";
   let badgeClass = 'bg-risk-high-bg text-risk-high border border-risk-high/20';
 
-  if (clampedScore < 30 || riskLevel === 'low') {
-    strokeColor = '#1e5631'; // risk-low
+  if (normalizedVerdict === 'APPLY') {
+    strokeColor = '#1e5631';
     badgeText = 'APPLY';
     badgeClass = 'bg-risk-low-bg text-risk-low border border-risk-low/20';
-  } else if (clampedScore < 70 || riskLevel === 'moderate') {
-    strokeColor = '#b45309'; // risk-moderate
+  } else if (normalizedVerdict === 'HOLD') {
+    strokeColor = '#b45309';
+    badgeText = 'HOLD';
+    badgeClass = 'bg-risk-moderate-bg text-risk-moderate border border-risk-moderate/20';
+  } else if (normalizedVerdict === "DON'T APPLY" || normalizedVerdict === 'DONT_APPLY') {
+    strokeColor = '#ba1a1a';
+    badgeText = "DON'T APPLY";
+    badgeClass = 'bg-risk-high-bg text-risk-high border border-risk-high/20';
+  } else if (normalizedLevel === 'low' || (!normalizedLevel && clampedScore <= 30)) {
+    strokeColor = '#1e5631';
+    badgeText = 'APPLY';
+    badgeClass = 'bg-risk-low-bg text-risk-low border border-risk-low/20';
+  } else if (normalizedLevel === 'moderate' || (!normalizedLevel && clampedScore <= 60)) {
+    strokeColor = '#b45309';
     badgeText = 'HOLD';
     badgeClass = 'bg-risk-moderate-bg text-risk-moderate border border-risk-moderate/20';
   }

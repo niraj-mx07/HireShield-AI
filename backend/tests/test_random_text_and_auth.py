@@ -143,3 +143,36 @@ async def test_duplicate_signup_raises_409():
         await signup_user(reg_req)
     assert exc_info.value.status_code == 409
     assert "already exists" in exc_info.value.detail.lower()
+
+
+@pytest.mark.asyncio
+async def test_login_unknown_email_and_google_account_blocked():
+    """Verify login rejects unknown emails (401) and Google-linked accounts without password (400)."""
+    db = get_database()
+    unknown_email = "nobody.unknown@hireshield.ai"
+    google_email = "google.only@hireshield.ai"
+    await db.users.delete_many({"email": {"$in": [unknown_email, google_email]}})
+
+    # 1. Unknown email must raise 401 instead of auto-provisioning
+    with pytest.raises(HTTPException) as exc_unknown:
+        await login_user(UserLoginRequest(email=unknown_email, password="AnyPassword123"))
+    assert exc_unknown.value.status_code == 401
+
+    # 2. Google-linked account without password must reject password login with 400
+    await db.users.insert_one({
+        "id": "USR-GOOGTEST",
+        "name": "Google User",
+        "email": google_email,
+        "provider": "google",
+        "role": "Candidate / Job Seeker",
+        "avatar": "G",
+        "created_at": "2026-12-14T00:00:00Z",
+    })
+    try:
+        with pytest.raises(HTTPException) as exc_google:
+            await login_user(UserLoginRequest(email=google_email, password="AnyPassword"))
+        assert exc_google.value.status_code == 400
+        assert "google" in exc_google.value.detail.lower()
+    finally:
+        await db.users.delete_many({"email": google_email})
+

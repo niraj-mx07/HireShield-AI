@@ -31,7 +31,7 @@ class Settings(BaseSettings):
 
     # --- Application ---
     secret_key: str = "change-me-to-a-random-secret"
-    cors_origins: str = "http://localhost:5173,http://localhost:3000"
+    cors_origins: str = "http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173,http://127.0.0.1:3000"
 
     # --- Logging ---
     log_level: str = "INFO"

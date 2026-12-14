@@ -27,6 +27,8 @@ async def db_lifecycle():
 async def test_user_signup_and_login_flow():
     """Verify registering a new candidate in MongoDB and logging in."""
     test_email = "test.candidate@hireshield.ai"
+    db = get_database()
+    await db.users.delete_many({"email": test_email})
     reg_req = UserRegisterRequest(
         name="Test Candidate",
         email=test_email,
@@ -94,3 +96,42 @@ async def test_user_history_mongodb_persistence():
 
     history_empty = await get_user_history(test_email)
     assert history_empty["total"] == 0
+
+
+@pytest.mark.asyncio
+async def test_user_history_http_endpoint_list_payload():
+    """Verify HTTP POST /api/v1/users/{email}/history accepts a raw JSON array without 422."""
+    from httpx import AsyncClient, ASGITransport
+    from app.main import app
+
+    test_email = "http.history.test@hireshield.ai"
+    await clear_user_history(test_email)
+
+    payload = [
+        {
+            "id": "HS-HTTP01",
+            "jobTitle": "Cloud Engineer Opportunity",
+            "company": "Stripe",
+            "riskScore": 12,
+            "score": 12,
+            "riskLevel": "low",
+            "recommendation": "APPLY",
+            "verdict": "APPLY",
+            "date": "2026-12-14",
+        }
+    ]
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        post_resp = await client.post(f"/api/v1/users/{test_email}/history", json=payload)
+        assert post_resp.status_code == 200, post_resp.text
+        assert post_resp.json()["saved_count"] == 1
+
+        get_resp = await client.get(f"/api/v1/users/{test_email}/history")
+        assert get_resp.status_code == 200
+        data = get_resp.json()
+        assert data["total"] == 1
+        assert data["history"][0]["id"] == "HS-HTTP01"
+
+    await clear_user_history(test_email)
+

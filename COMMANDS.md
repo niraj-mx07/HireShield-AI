@@ -21,7 +21,7 @@ To run the complete system locally, open two separate terminal windows:
 ### Terminal 1: Backend API
 ```powershell
 cd c:\Users\new\HireShield-AI\backend
-uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+.\venv\Scripts\uvicorn.exe app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 > API runs at: **http://127.0.0.1:8000**  
 > Swagger Documentation: **http://127.0.0.1:8000/docs**  
@@ -32,7 +32,7 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 cd c:\Users\new\HireShield-AI\frontend
 npm run dev
 ```
-> Web UI runs at: **http://localhost:5173**
+> Web UI runs at: **http://localhost:3000**
 
 ---
 
@@ -66,10 +66,10 @@ python -m uvicorn backend.app.main:app --reload --port 8000
 ### Run Tests
 ```powershell
 # Run all backend tests
-pytest
+.\venv\Scripts\pytest.exe
 
 # Run tests with verbose output
-pytest -v
+.\venv\Scripts\pytest.exe -v
 
 # Run a specific test suite
 pytest tests/test_job_content_analyzer.py

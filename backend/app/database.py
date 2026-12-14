@@ -28,44 +28,71 @@ def _redact_uri(uri: str) -> str:
     return uri
 
 
-async def connect() -> None:
-    """Create the Motor client and select the database.
-
-    Call this during FastAPI's lifespan *startup* phase. Fails gracefully on
-    DNS / configuration errors so the API and ML assessment pipeline can still serve.
-    """
-    global _client, _database
-    settings = get_settings()
+async def _try_connect_uri(uri: str, db_name: str) -> tuple[AsyncIOMotorClient, AsyncIOMotorDatabase]:
+    """Create a Motor client and verify connectivity with a ping."""
     import certifi
 
     client_kwargs = {
-        "serverSelectionTimeoutMS": 5000,
-        "connectTimeoutMS": 5000,
+        "serverSelectionTimeoutMS": 4000,
+        "connectTimeoutMS": 4000,
         "socketTimeoutMS": 5000,
     }
     # Enable certifi CA bundle for Atlas SRV / TLS connections on Windows / Linux
     if (
-        "mongodb+srv" in settings.database_url
-        or "ssl=true" in settings.database_url.lower()
-        or "tls=true" in settings.database_url.lower()
+        "mongodb+srv" in uri
+        or "ssl=true" in uri.lower()
+        or "tls=true" in uri.lower()
     ):
         client_kwargs["tlsCAFile"] = certifi.where()
 
+    client = AsyncIOMotorClient(uri, **client_kwargs)
     try:
-        _client = AsyncIOMotorClient(
+        database = client[db_name]
+        await database.command("ping")
+        return client, database
+    except Exception:
+        client.close()
+        raise
+
+
+async def connect() -> None:
+    """Create the Motor client, verify connectivity, and select the database.
+
+    Call this during FastAPI's lifespan *startup* phase. Falls back to local
+    MongoDB if a remote URI is unreachable, and otherwise degrades gracefully
+    so the ML assessment pipeline can still serve.
+    """
+    global _client, _database
+    settings = get_settings()
+
+    try:
+        _client, _database = await _try_connect_uri(
             settings.database_url,
-            **client_kwargs,
+            settings.database_name,
         )
-        _database = _client[settings.database_name]
+        return
     except Exception as exc:
-        logger.error(
-            "Failed to initialize MongoDB client for %s: %s. "
-            "Continuing without database persistence.",
+        logger.warning(
+            "Failed to connect to MongoDB at %s: %s.",
             _redact_uri(settings.database_url),
             exc,
         )
-        _client = None
-        _database = None
+
+    # Fallback to local MongoDB if configured URI was remote and failed
+    if "localhost" not in settings.database_url and "127.0.0.1" not in settings.database_url:
+        local_uri = "mongodb://localhost:27017"
+        try:
+            _client, _database = await _try_connect_uri(
+                local_uri,
+                settings.database_name,
+            )
+            logger.info("Connected to local MongoDB fallback at %s.", local_uri)
+            return
+        except Exception as local_exc:
+            logger.warning("Local MongoDB fallback also unavailable: %s", local_exc)
+
+    _client = None
+    _database = None
 
 
 def is_database_connected() -> bool:
