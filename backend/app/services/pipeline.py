@@ -199,6 +199,17 @@ async def run_assessment(
         else:
             effective_description = f"{effective_description}\n\n{extracted_doc_text}"
 
+    # Only pass company_name to job_content when actual text (description or message) is present,
+    # so inferring a company name from a URL never triggers "Insufficient job description" on URL-only scans.
+    has_text_for_job_content = bool(effective_description or (request.message and request.message.strip()))
+
+    # Only pass company_name to consistency_check if explicitly supplied or extracted from a separate text/doc source
+    company_for_consistency = (
+        request.company_name.strip()
+        if request.company_name and request.company_name.strip()
+        else (effective_company if doc_is_relevant or request.description or request.message else None)
+    )
+
     # Only run financial clean-pass check on document text if employment-relevant or scam-cued
     doc_text_for_financial = extracted_doc_text if doc_is_relevant else None
 
@@ -213,7 +224,7 @@ async def run_assessment(
     ) = await asyncio.gather(
         job_content.analyze(
             description=effective_description,
-            company_name=effective_company,
+            company_name=effective_company if has_text_for_job_content else None,
             message=request.message,
         ),
         company_verification.analyze(
@@ -247,7 +258,7 @@ async def run_assessment(
         consistency_check.analyze(
             description=request.description,
             url=effective_url,
-            company_name=effective_company,
+            company_name=company_for_consistency,
             recruiter_email=effective_email,
             message=request.message,
             document_text=extracted_doc_text if doc_is_relevant else None,

@@ -73,11 +73,19 @@ _INSUFFICIENT_OR_NONGENUINE_SOURCES = {
 }
 
 
+_TRUSTED_REGISTRY_SOURCES = {
+    "trusted_portal_registry",
+    "official_enterprise_domain_registry",
+    "verified_enterprise_registry",
+}
+
+
 def _recommendation(
     band: RiskBand,
     confidence: float,
     max_severity: str | None = None,
     has_non_genuine: bool = False,
+    has_trusted_registry_match: bool = False,
 ) -> Recommendation:
     """Derive a recommendation from risk band, confidence, and severity."""
     # Critical high-severity scam indicators always warrant DONT_APPLY
@@ -88,8 +96,10 @@ def _recommendation(
     if has_non_genuine and band == RiskBand.LOW:
         return Recommendation.HOLD
 
-    # Low evidence coverage on low risk -> advise caution (HOLD)
+    # Low evidence coverage on low risk -> advise caution (HOLD), unless verified by a trusted portal/enterprise registry with no medium/high warnings
     if confidence < 0.35 and band == RiskBand.LOW:
+        if has_trusted_registry_match and max_severity != "medium":
+            return Recommendation.APPLY
         return Recommendation.HOLD
 
     if band == RiskBand.LOW:
@@ -137,6 +147,7 @@ def score_assessment(
 
     total_weighted_score = 0.0
     has_high_severity = False
+    has_medium_severity = False
 
     for category, base_weight in CATEGORY_WEIGHTS.items():
         result = results.get(category, CategoryResult())
@@ -153,6 +164,8 @@ def score_assessment(
         for rf in result.risk_factors:
             if rf.severity.value == "high":
                 has_high_severity = True
+            elif rf.severity.value == "medium":
+                has_medium_severity = True
 
         category_scores.append(
             CategoryScore(
@@ -180,13 +193,18 @@ def score_assessment(
     has_non_genuine = any(
         rf.source in _INSUFFICIENT_OR_NONGENUINE_SOURCES for rf in all_risk_factors
     )
+    has_trusted_registry_match = any(
+        rf.source in _TRUSTED_REGISTRY_SOURCES for rf in all_risk_factors
+    )
     confidence = compute_confidence(results)
     band = _risk_band(risk_score)
+    max_sev = "high" if has_high_severity else ("medium" if has_medium_severity else None)
     rec = _recommendation(
         band,
         confidence,
-        max_severity="high" if has_high_severity else None,
+        max_severity=max_sev,
         has_non_genuine=has_non_genuine,
+        has_trusted_registry_match=has_trusted_registry_match,
     )
 
     return risk_score, band, rec, confidence, category_scores, all_risk_factors

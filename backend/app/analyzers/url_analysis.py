@@ -26,9 +26,10 @@ import httpx
 TRUSTED_JOB_PORTALS = {
     # Job boards & Aggregators
     "linkedin.com", "naukri.com", "internshala.com", "unstop.com",
-    "indeed.com", "foundit.in", "monsterindia.com", "glassdoor.com",
+    "indeed.com", "foundit.in", "monsterindia.com", "monster.com", "glassdoor.com",
     "hirist.com", "instahyre.com", "wellfound.com", "angel.co",
-    "ziprecruiter.com", "simplyhired.com",
+    "ziprecruiter.com", "simplyhired.com", "shine.com", "timesjobs.com",
+    "cutshort.io", "apna.co", "dice.com", "hired.com", "workatastartup.com",
     # Enterprise ATS (Applicant Tracking Systems)
     "greenhouse.io", "boards.greenhouse.io",
     "lever.co", "jobs.lever.co",
@@ -93,6 +94,24 @@ OFFICIAL_MNC_DOMAINS = {
     "nvidia": ["nvidia.com"],
     "stripe": ["stripe.com"],
     "razorpay": ["razorpay.com"],
+    "sap": ["sap.com", "jobs.sap.com"],
+    "qualcomm": ["qualcomm.com"],
+    "paypal": ["paypal.com"],
+    "atlassian": ["atlassian.com"],
+    "airbnb": ["airbnb.com"],
+    "spotify": ["spotify.com", "lifeatspotify.com"],
+    "tesla": ["tesla.com"],
+    "amd": ["amd.com"],
+    "dell": ["dell.com", "jobs.dell.com"],
+    "hp": ["hp.com", "jobs.hp.com"],
+    "jpmorgan": ["jpmorgan.com", "jpmorganchase.com", "careers.jpmorgan.com"],
+    "goldman sachs": ["goldmansachs.com"],
+    "morgan stanley": ["morganstanley.com"],
+    "visa": ["visa.com"],
+    "mastercard": ["mastercard.com"],
+    "phonepe": ["phonepe.com"],
+    "freshworks": ["freshworks.com"],
+    "postman": ["postman.com"],
 }
 
 
@@ -380,9 +399,19 @@ async def analyze(
                     )
                 )
 
-    # 7. Check if domain is a verified trusted job board
+    # 7. Check if domain is a verified trusted job board or official corporate portal
     is_trusted = any(domain == tj or domain.endswith(f".{tj}") for tj in TRUSTED_JOB_PORTALS)
-    if is_trusted and not any(rf.severity == Severity.HIGH for rf in risk_factors):
+    matched_official_brand = next(
+        (
+            brand
+            for brand, legit_domains in OFFICIAL_MNC_DOMAINS.items()
+            if any(domain == ld or domain.endswith(f".{ld}") for ld in legit_domains)
+        ),
+        None,
+    )
+    has_non_low = any(rf.severity in (Severity.HIGH, Severity.MEDIUM) for rf in risk_factors)
+
+    if is_trusted and not has_non_low:
         base_score = 5.0
         risk_factors.append(
             RiskFactor(
@@ -392,6 +421,18 @@ async def analyze(
                 evidence=f"Hosted on reputable aggregator '{domain}'.",
                 source="trusted_portal_registry",
                 confidence=0.90,
+            )
+        )
+    elif matched_official_brand and not has_non_low:
+        base_score = 5.0
+        risk_factors.append(
+            RiskFactor(
+                category=RiskCategory.URL_WEBSITE,
+                severity=Severity.LOW,
+                description=f"Verified official corporate domain ({matched_official_brand.upper()}).",
+                evidence=f"Hostname '{domain}' belongs to an authentic registered enterprise domain.",
+                source="official_enterprise_domain_registry",
+                confidence=0.95,
             )
         )
 

@@ -314,8 +314,10 @@ export function formatBackendResponse(apiData, userInputs = {}) {
     for (const rf of apiData.risk_factors) {
       const match =
         rf.description?.match(/corporate portal for ([^.]+)/i) ||
+        rf.description?.match(/official corporate domain \(([^)]+)\)/i) ||
         rf.description?.match(/Company '([^']+)'/i) ||
-        rf.evidence?.match(/company identity '([^']+)'/i);
+        rf.evidence?.match(/company identity '([^']+)'/i) ||
+        rf.evidence?.match(/reputable aggregator '([^']+)'/i);
       if (match && match[1]) {
         detectedCompany = match[1].trim();
         break;

@@ -54,14 +54,22 @@ async def db_lifecycle():
 @pytest.mark.asyncio
 async def test_individual_url_only():
     """Test providing ONLY a URL."""
-    # Official reputable URL
-    req_safe = AssessmentRequest(url="https://careers.google.com/jobs/results/12345")
-    res_safe = await run_assessment(req_safe)
-    assert res_safe.status.value == "completed"
-    assert "Job URL" in res_safe.active_inputs
-    assert res_safe.risk_score <= 30.0
-    url_cat = next(c for c in res_safe.category_scores if c.category == RiskCategory.URL_WEBSITE)
-    assert url_cat.analyzed is True
+    # Official reputable URLs & trusted job portals (URL-only should receive APPLY, never HOLD)
+    for trusted_url in (
+        "https://careers.google.com/jobs/results/12345",
+        "https://www.ibm.com/careers/in-en/",
+        "https://www.naukri.com/job-listings-software-engineer-12345",
+        "https://www.linkedin.com/jobs/view/123456",
+        "https://www.tcs.com/careers",
+    ):
+        req_safe = AssessmentRequest(url=trusted_url)
+        res_safe = await run_assessment(req_safe)
+        assert res_safe.status.value == "completed"
+        assert "Job URL" in res_safe.active_inputs
+        assert res_safe.risk_score <= 15.0, f"{trusted_url} scored {res_safe.risk_score}"
+        assert res_safe.recommendation == Recommendation.APPLY, f"{trusted_url} got {res_safe.recommendation}"
+        url_cat = next(c for c in res_safe.category_scores if c.category == RiskCategory.URL_WEBSITE)
+        assert url_cat.analyzed is True
 
     # Suspicious disposable domain
     req_scam = AssessmentRequest(url="http://google-careers-verify-login.xyz/apply")

@@ -151,12 +151,43 @@ VERIFIED_COMPANIES: dict[str, dict] = {
         "domains": ["meta.com", "metacareers.com"],
         "is_major": True,
     },
+    "sap": {"name": "SAP SE", "domains": ["sap.com", "jobs.sap.com"], "is_major": True},
+    "qualcomm": {"name": "Qualcomm", "domains": ["qualcomm.com"], "is_major": True},
+    "paypal": {"name": "PayPal", "domains": ["paypal.com"], "is_major": True},
+    "atlassian": {"name": "Atlassian", "domains": ["atlassian.com"], "is_major": True},
+    "airbnb": {"name": "Airbnb", "domains": ["airbnb.com"], "is_major": True},
+    "spotify": {"name": "Spotify", "domains": ["spotify.com", "lifeatspotify.com"], "is_major": True},
+    "tesla": {"name": "Tesla", "domains": ["tesla.com"], "is_major": True},
+    "amd": {"name": "AMD", "domains": ["amd.com"], "is_major": True},
+    "dell": {"name": "Dell Technologies", "domains": ["dell.com", "jobs.dell.com"], "is_major": True},
+    "hp": {"name": "HP Inc.", "domains": ["hp.com", "jobs.hp.com"], "is_major": True},
+    "jpmorgan": {"name": "JPMorgan Chase", "domains": ["jpmorgan.com", "jpmorganchase.com", "careers.jpmorgan.com"], "is_major": True},
+    "goldman sachs": {"name": "Goldman Sachs", "domains": ["goldmansachs.com"], "is_major": True},
+    "morgan stanley": {"name": "Morgan Stanley", "domains": ["morganstanley.com"], "is_major": True},
+    "visa": {"name": "Visa Inc.", "domains": ["visa.com"], "is_major": True},
+    "mastercard": {"name": "Mastercard", "domains": ["mastercard.com"], "is_major": True},
+    "phonepe": {"name": "PhonePe", "domains": ["phonepe.com"], "is_major": True},
+    "freshworks": {"name": "Freshworks", "domains": ["freshworks.com"], "is_major": True},
+    "postman": {"name": "Postman", "domains": ["postman.com"], "is_major": True},
+    "nvidia": {"name": "NVIDIA", "domains": ["nvidia.com"], "is_major": True},
+    "adobe": {"name": "Adobe", "domains": ["adobe.com", "careers.adobe.com"], "is_major": True},
+    "cisco": {"name": "Cisco", "domains": ["cisco.com", "jobs.cisco.com"], "is_major": True},
+    "intel": {"name": "Intel", "domains": ["intel.com", "jobs.intel.com"], "is_major": True},
+    "salesforce": {"name": "Salesforce", "domains": ["salesforce.com", "careers.salesforce.com"], "is_major": True},
+    "netflix": {"name": "Netflix", "domains": ["netflix.com", "jobs.netflix.com"], "is_major": True},
+    "uber": {"name": "Uber", "domains": ["uber.com", "careers.uber.com"], "is_major": True},
+    "paytm": {"name": "Paytm", "domains": ["paytm.com", "careers.paytm.com"], "is_major": True},
 }
 
 
 TRUSTED_BOARDS = {
     "linkedin.com", "naukri.com", "internshala.com", "unstop.com",
     "indeed.com", "foundit.in", "glassdoor.com", "hirist.com",
+    "monster.com", "monsterindia.com", "shine.com", "timesjobs.com",
+    "instahyre.com", "wellfound.com", "cutshort.io", "apna.co",
+    "greenhouse.io", "lever.co", "myworkdayjobs.com", "workday.com",
+    "smartrecruiters.com", "ashbyhq.com", "bamboohr.com", "jobvite.com",
+    "icims.com", "recruitee.com", "workable.com",
 }
 
 
